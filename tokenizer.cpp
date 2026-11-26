@@ -47,6 +47,7 @@ class Tokenizer {
 	return TOK_EOF;
     }
 
+    // TOK_NUM
     if(isdigit(LastChar)){
       std::string NumStr;
       NumStr = LastChar;
@@ -69,11 +70,12 @@ class Tokenizer {
       return TOK_NUM;
     }
 
-    if(isalpha(LastChar)){
+    // TOK_ID
+    if(isalpha(LastChar) || LastChar == '_'){
       IdStr = LastChar;
 
       LastChar = getchar();
-      while(isalnum(LastChar)){
+      while(isalnum(LastChar) || LastChar == '_'){
         IdStr += LastChar;
         LastChar = getchar();
       }
