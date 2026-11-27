@@ -27,7 +27,6 @@ class Tokenizer {
 
   public:
   int gettok(){
-    LastChar = getchar();
     // Ignore ' ', '\f', '\n', '\r', '\t', '\v'
     while(isspace(LastChar)){
       LastChar = getchar();
@@ -109,6 +108,8 @@ class Tokenizer {
     }
 
     // Returns the value itself if no match
-    return LastChar;
+    int tmp = LastChar;
+    LastChar = getchar();
+    return tmp;
   }
 };
