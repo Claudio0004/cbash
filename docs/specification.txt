@@ -1,0 +1,32 @@
+LEXICAL SPECIFICATION
+
+  ID		->  [a-zA-Z_][a-zA-Z0-9_]*
+  NUM		->  ([0-9]+[.])?[0-9]+
+  OP		->  + | - | * | /
+
+  IF		->  'if'
+  ELSE		->  'else'
+  ELIF		->  'elif'
+  FOR		->  'for'
+  WHILE		->  'while'
+  DO		->  'do'
+  DONE		->  'done'
+  EXIT		->  'exit'
+  RETURN	->  'return'
+  SWITCH	->  'switch'
+  CASE		->  'case'
+  IMPORT	->  'import
+
+  ;		->  ';'
+  (		->  '('
+  )		->  ')'
+  {		->  '{'
+  }		->  '}'
+
+  ' '		->  ' '*
+  #		->  #[^\n]*\n
+
+  EOF		->  EOF
+
+
+SYNTACTIC SECIFICATION

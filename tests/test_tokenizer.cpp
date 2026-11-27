@@ -1,5 +1,5 @@
 #include<string>
-#include "tokenizer.cpp"
+#include "../src/tokenizer.cpp"
 
 int main(){
   std::string input;
