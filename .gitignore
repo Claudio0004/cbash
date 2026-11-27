@@ -1,3 +1,4 @@
 docs/ideas.txt
 docs/architecture.txt
-*.out
+**.out
+**.swp
