@@ -1,0 +1,15 @@
+# Logical negation: zero becomes 1; nonzero becomes 0
+zero = 0;
+nonzero = 42;
+
+a = !zero;
+b = !nonzero;
+c = !!zero;
+d = !!nonzero;
+
+if (!zero) {
+    result = 100;
+}
+else {
+    result = 200;
+}

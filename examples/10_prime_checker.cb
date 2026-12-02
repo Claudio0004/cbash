@@ -1,0 +1,31 @@
+# Check whether a positive integer is prime using supported operators
+def is_prime(n) {
+    if (n < 2) {
+        return 0;
+    }
+
+    divisor = 2;
+    prime = 1;
+
+    while (divisor < n) do
+        remainder = n - (n / divisor) * divisor;
+
+        if (!remainder) {
+            prime = 0;
+        }
+
+        divisor = divisor + 1;
+    done
+
+    return prime;
+}
+
+number = 17;
+result = is_prime(number);
+
+if (result) {
+    answer = 1;
+}
+else {
+    answer = 0;
+}

@@ -9,15 +9,12 @@ enum Token{
   TOK_IF = -4,
   TOK_ELSE = -5,
   TOK_ELIF = -6,
-  TOK_FOR = -7,
-  TOK_WHILE = -8,
-  TOK_DO = -9,
-  TOK_DONE = -10,
-  TOK_EXIT = -11,
-  TOK_RETURN = -12,
-  TOK_SWITCH = -13,
-  TOK_CASE = -14,
-  TOK_IMPORT = -15
+  TOK_WHILE = -7,
+  TOK_DO = -8,
+  TOK_DONE = -9,
+  TOK_RETURN = -10,
+  TOK_IMPORT = -11,
+  TOK_DEF = -12
 };
 
 class Tokenizer {
@@ -85,22 +82,16 @@ class Tokenizer {
         return TOK_ELSE;
       if (IdStr == "elif")
         return TOK_ELIF;
-      if (IdStr == "for")
-        return TOK_FOR;
       if (IdStr == "while")
         return TOK_WHILE;
       if (IdStr == "do")
         return TOK_DO;
       if (IdStr == "done")
         return TOK_DONE;
-      if (IdStr == "exit")
-        return TOK_EXIT;
       if (IdStr == "return")
         return TOK_RETURN;
-      if (IdStr == "switch")
-        return TOK_SWITCH;
-      if (IdStr == "case")
-        return TOK_CASE;
+      if (IdStr == "def")
+        return TOK_DEF;
       if (IdStr == "import")
         return TOK_IMPORT;
 

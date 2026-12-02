@@ -1,0 +1,12 @@
+# if, elif, and else
+x = 15;
+
+if (x < 10) {
+    result = 1;
+}
+elif (x < 20) {
+    result = 2;
+}
+else {
+    result = 3;
+}

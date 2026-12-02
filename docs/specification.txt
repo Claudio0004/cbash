@@ -1,32 +1,105 @@
+cbash is a language that combines bash syntax with C syntax.
+
+bash-style elements include:
+  bash-style while loops (while do done)
+  Dynamic scoping of variables
+  "#" for comments
+  
+C-style elements include:
+  C-style curly braces for code blocks
+  C-style function declaration (with an added 'def' keyword 
+  for simplicity)
+
+cbash supports functional programming (i.e. function 
+definitions and function calls), imports, assignments, 
+arithmetic expressions, selection (if elif else) and iteration
+(while do done). cbash supports addition, subtractions, 
+multiplication, division, assignments and negation, as well as 
+less-than comparison. Floating point numbers are the only 
+supported type, and negation is defined as follows: if the 
+operand is 0, then the expression resolves to 1, otherwise the 
+expression resolves to 0.
+
+Longest-match tokenizer: ignores whitespace/tabs/\n, matches 
+the longest token i.e. the longest character sequence with no 
+whitespace/tab/\n/EOF/"#" that corresponds to a token class.
+
+KEYWORDS:
+  if, else, elif, while, do, done, return, import, def
+
+TOKENS:
+ TOK_[KEYWORD] for every keyword
+ TOK_EOF
+ TOK_ID
+ TOK_NUM
+ The character's ascii value if it doesn't match any token
+
+TOK_[KEYWORD] always has priority over TOK_ID
+
 LEXICAL SPECIFICATION
 
   ID		->  [a-zA-Z_][a-zA-Z0-9_]*
   NUM		->  ([0-9]+[.])?[0-9]+
-  OP		->  + | - | * | /
 
   IF		->  'if'
   ELSE		->  'else'
   ELIF		->  'elif'
-  FOR		->  'for'
   WHILE		->  'while'
   DO		->  'do'
   DONE		->  'done'
-  EXIT		->  'exit'
   RETURN	->  'return'
-  SWITCH	->  'switch'
-  CASE		->  'case'
-  IMPORT	->  'import
+  IMPORT	->  'import'
+  DEF		->  'def'
 
+  ,		->  ','
   ;		->  ';'
   (		->  '('
   )		->  ')'
   {		->  '{'
   }		->  '}'
 
-  ' '		->  ' '*
-  #		->  #[^\n]*\n
+  ' '		-> [ \t\n]+' '*
+  #		->  #[^\n]*(\n|EOF)
 
   EOF		->  EOF
 
+SYNTACTIC SPECIFICATION
+  
+program ::= toplevel* EOF
+toplevel ::= definition | statement | import
+import ::= IMPORT prototype ';'
+statement ::= ifstmnt | returnstmnt | expression ';'
 
-SYNTACTIC SECIFICATION
+prototype ::= ID '(' (ID (',' ID)*)? ')'
+block ::= '{' statement* '}'
+definition ::= DEF prototype block
+
+expression ::= primary binoprh
+binoprh ::= (OP primary)*
+
+primary ::= numexpr | idexpr | parenexpr | UNOP primary
+numexpr ::= NUM
+idexpr ::= ID ('(' (expression (',' expression)*)? ')')?
+parenexpr ::= '(' expression ')'
+
+ifstmnt ::= IF parenexpr block elifstmnt* elsestmnt?
+elifstmnt ::= ELIF parenexpr block
+elsestmnt ::= ELSE block
+
+whilestmnt ::= WHILE parenexpr DO statement* done
+
+returnstmnt ::= RETURN expression ';'
+
+OP	->  '+' | '-' | '*' | '/' | '=' | '<'
+UNOP	->  '-' | '!' 
+
+Note that OP and UNOP are just shorthand for their respective
+sets of symbols and don't correspond to a token class
+
+PRECEDENCE TABLE
+
+PREC	OP	ASSOCIATIVITY
+10	=	right
+20	<	non-associative
+30	+ -	left
+40	* /	left

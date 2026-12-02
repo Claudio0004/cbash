@@ -1,0 +1,11 @@
+# second() resolves x through its caller's environment
+def first() {
+    x = 10;
+    return second();
+}
+
+def second() {
+    return x + 5;
+}
+
+result = first();
