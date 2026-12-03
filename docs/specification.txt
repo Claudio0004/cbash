@@ -10,15 +10,20 @@ C-style elements include:
   C-style function declaration (with an added 'def' keyword 
   for simplicity)
 
-cbash supports functional programming (i.e. function 
-definitions and function calls), imports, assignments, 
-arithmetic expressions, selection (if elif else) and iteration
-(while do done). cbash supports addition, subtractions, 
-multiplication, division, assignments and negation, as well as 
-less-than comparison. Floating point numbers are the only 
-supported type, and negation is defined as follows: if the 
-operand is 0, then the expression resolves to 1, otherwise the 
-expression resolves to 0.
+cbash supports function definitions, function calls, imports, 
+assignments, arithmetic expressions, selection (if elif else) 
+and iteration (while do done). cbash supports addition, 
+subtraction, multiplication, division, and less-than 
+comparison, as well as unary minus (arithmetic negation) and 
+logical not (!). Floating point numbers are the only supported 
+type, and logical not is defined as follows: if the operand is 
+0, then the expression resolves to 1, otherwise the expression 
+resolves to 0.
+
+< is non-associative, so a < b < c is a syntax error.
+a < b resolves to 1 if true and 0 otherwise.
+The left side of = must be a plain ID.
+return is only valid inside a function definition.
 
 Longest-match tokenizer: ignores whitespace/tabs/\n, matches 
 the longest token i.e. the longest character sequence with no 
@@ -51,6 +56,14 @@ LEXICAL SPECIFICATION
   IMPORT	->  'import'
   DEF		->  'def'
 
+  +		->  '+'
+  -		->  '-'
+  *		->  '*'
+  /		->  '/'
+  =		->  '='
+  <		->  '<'
+  !		->  '!'
+
   ,		->  ','
   ;		->  ';'
   (		->  '('
@@ -58,7 +71,7 @@ LEXICAL SPECIFICATION
   {		->  '{'
   }		->  '}'
 
-  ' '		-> [ \t\n]+' '*
+  ' '		-> [ \t\n]+
   #		->  #[^\n]*(\n|EOF)
 
   EOF		->  EOF
@@ -68,16 +81,17 @@ SYNTACTIC SPECIFICATION
 program ::= toplevel* EOF
 toplevel ::= definition | statement | import
 import ::= IMPORT prototype ';'
-statement ::= ifstmnt | returnstmnt | expression ';'
+statement ::= ifstmnt | returnstmnt | whilestmnt 
+		| expression ';'
 
 prototype ::= ID '(' (ID (',' ID)*)? ')'
 block ::= '{' statement* '}'
 definition ::= DEF prototype block
 
 expression ::= primary binoprh
-binoprh ::= (OP primary)*
+binoprh ::= (op primary)*
 
-primary ::= numexpr | idexpr | parenexpr | UNOP primary
+primary ::= numexpr | idexpr | parenexpr | unop primary
 numexpr ::= NUM
 idexpr ::= ID ('(' (expression (',' expression)*)? ')')?
 parenexpr ::= '(' expression ')'
@@ -86,20 +100,20 @@ ifstmnt ::= IF parenexpr block elifstmnt* elsestmnt?
 elifstmnt ::= ELIF parenexpr block
 elsestmnt ::= ELSE block
 
-whilestmnt ::= WHILE parenexpr DO statement* done
+whilestmnt ::= WHILE parenexpr DO statement* DONE
 
 returnstmnt ::= RETURN expression ';'
 
-OP	->  '+' | '-' | '*' | '/' | '=' | '<'
-UNOP	->  '-' | '!' 
-
-Note that OP and UNOP are just shorthand for their respective
-sets of symbols and don't correspond to a token class
+op	::=  '+' | '-' | '*' | '/' | '=' | '<'
+unop	::=  '-' | '!' 
 
 PRECEDENCE TABLE
 
-PREC	OP	ASSOCIATIVITY
-10	=	right
-20	<	non-associative
-30	+ -	left
-40	* /	left
+PREC	OPERATOR	ASSOCIATIVITY
+10	=		right
+20	<		non-associative
+30	+ -		left
+40	* /		left
+
+Unary operators (- !) are not listed: they apply to a single 
+primary, so they bind tighter than every binary operator.
