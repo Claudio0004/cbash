@@ -9,37 +9,28 @@ std::string Tokenizer::resolveTok(int t){
   switch(t){
     case -1:
       return "EOF";
-      break;
     case -2:
       return "identifier";
-      break;
+    case -3:
+      return "number";
     case -4:
       return "if";
-      break;
     case -5:
       return "else";
-      break;
     case -6:
       return "elif";
-      break;
     case -7:
       return "while";
-      break;
     case -8:
       return "do";
-      break;
     case -9:
       return "done";
-      break;
     case -10:
       return "return";
-      break;
     case -11:
       return "import";
-      break;
     case -12:
       return "def";
-      break;
     default:
       return std::string(1, char(t));
   }
