@@ -1,11 +1,7 @@
 // tests/test_parser.cpp
 //
 // Build (from the project root):
-//   g++ -std=c++17 tests/test_parser.cpp src/parser.cpp src/tokenizer.cpp -o test_parser
-//
-// Each case parses a source string, prints the AST as an S-expression with a
-// Visitor, and compares it with the expected string. "ERROR" means the parser
-// must throw std::runtime_error.
+//   g++ tests/test_parser.cpp src/parser.cpp src/tokenizer.cpp -o test_parser
 
 #include <iostream>
 #include <memory>
@@ -150,6 +146,18 @@ static std::string parseToString(const std::string &src) {
   }
 }
 
+// Returns the parser's error message, or "<no error>" if parsing succeeded.
+static std::string parseError(const std::string &src) {
+  std::istringstream in(src);
+  Parser parser(std::make_unique<Tokenizer>(in));
+  try {
+    parser.parse();
+    return "<no error>";
+  } catch (const std::runtime_error &e) {
+    return e.what();
+  }
+}
+
 struct Case {
   const char *name;
   std::string input;
@@ -278,6 +286,7 @@ int main() {
   };
 
   int failed = 0;
+  size_t errTotal = 0;
   for (const Case &c : cases) {
     std::string got = parseToString(c.input);
     if (got == c.expected) {
@@ -291,6 +300,104 @@ int main() {
     }
   }
 
-  std::cout << "\n" << (cases.size() - failed) << "/" << cases.size() << " passed\n";
+  // --- error messages -----------------------------------------------------
+  // The only place that knows the "<row>:<col>: " format.
+  auto posPrefix = [](int row, int col) {
+    return std::to_string(row) + ":" + std::to_string(col) + ": ";
+  };
+
+  struct ErrCase {
+    const char *name;
+    std::string input;
+    int row, col;        // where the offending token starts
+    std::string text;    // message text after the position prefix
+    bool exact;          // true: whole message must equal prefix + text
+                         // false: prefix must match and text must be contained
+  };
+
+  std::vector<ErrCase> errCases = {
+    // --- produced by Parser::expect: exact text -----------------------------
+    {"missing ; at EOF",            "a = 1",                   1,  6, "expected token ;, got EOF", true},
+    {"missing ; before identifier", "a = 1\nb = 2;",           2,  1, "expected token ;, got identifier", true},
+    {"missing ; before keyword",    "a if",                    1,  3, "expected token ;, got if", true},
+    {"missing ; before unknown char", "a @ b;",                1,  3, "expected token ;, got @", true},
+    {"missing ; before number",     "1 2;",                    1,  3, "expected token ;, got number", true},
+    {"unclosed paren",              "(a + 1;",                 1,  7, "expected token ), got ;", true},
+    {"unclosed call",               "f(a, b;",                 1,  7, "expected token ), got ;", true},
+    {"import missing ;",            "import exit(code)",       1, 18, "expected token ;, got EOF", true},
+    {"if without parens",           "if a { x; }",             1,  4, "expected token (, got identifier", true},
+    {"if without block",            "if (a) x;",               1,  8, "expected token {, got identifier", true},
+    {"while missing do",            "while (a) x; done",       1, 11, "expected token do, got identifier", true},
+    {"param missing comma",         "def f(a b) { }",          1,  9, "expected token ), got identifier", true},
+    {"def without body",            "def f(a);",               1,  9, "expected token {, got ;", true},
+    {"missing ; on last line",      "a = 1;\nb = 2",           2,  6, "expected token ;, got EOF", true},
+    {"missing ; before else",       "a else",                  1,  3, "expected token ;, got else", true},
+    {"return missing ;",            "def f() { return 1 }",    1, 20, "expected token ;, got }", true},
+    {"unclosed paren after =",      "x = (1 + 2;",             1, 11, "expected token ), got ;", true},
+    {"unclosed while condition",    "while (a x) do done",     1, 10, "expected token ), got identifier", true},
+    {"else without block",          "if (a) { x; } else y;",   1, 20, "expected token {, got identifier", true},
+    {"unclosed param list",         "def f(a",                 1,  8, "expected token ), got EOF", true},
+
+    // --- other errors: position only (add a text fragment if you want) ------
+    {"missing operand",             "1 +;",                    1,  4, "", false},
+    {"empty statement",             ";",                       1,  1, "", false},
+    {"trailing comma in call",      "f(a,);",                  1,  5, "", false},
+    {"else without if",             "else { x; }",             1,  1, "", false},
+    {"nested def",                  "def f() { def g() { } }", 1, 11, "", false},
+    {"return without value",        "def f() { return; }",     1, 17, "", false},
+    {"error on second line",        "a = 1;\nb = ;",           2,  5, "", false},
+    {"error after line break",      "a = 1 +\n  ;",            2,  3, "", false},
+    {"unclosed block (EOF)",        "if (a) { x;",             1, 12, "", false},
+    {"while missing done (EOF)",    "while (a) do x;",         1, 16, "", false},
+    {"return at top level",         "return 1;",               1,  1, "", false},
+    {"return after def ends",       "def f() { }\nreturn 1;",  2,  1, "", false},
+    {"def without name",            "def (a) { }",             1,  5, "", false},
+    {"trailing comma in params",    "def f(a,) { }",           1,  9, "", false},
+
+    // --- operator rules --------------------------------------------------------
+    // These checks run after the right-hand side has been parsed, so the error
+    // is reported at the token that FOLLOWS the offending expression. (To point
+    // at the operator instead, record tokRow/tokCol before advance() in
+    // parseBinOpRhs and report with those; then update the positions below.)
+    {"chained comparison",          "a < b < c;",              1,  7, "", false},
+    {"assign to binary expr",       "a + b = 5;",              1, 10, "", false},
+    {"assign to unary expr",        "-a = 5;",                 1,  7, "", false},
+    {"assign to number",            "1 = a;",                  1,  6, "", false},
+    {"assign to call",              "f(a) = 1;",               1,  9, "", false},
+  };
+
+  for (const ErrCase &c : errCases) {
+    ++errTotal;
+    std::string got = parseError(c.input);
+    std::string prefix = posPrefix(c.row, c.col);
+
+    bool ok = c.exact
+        ? got == prefix + c.text
+        : got.compare(0, prefix.size(), prefix) == 0 &&
+          got.find(c.text, prefix.size()) != std::string::npos;
+
+    if (ok) {
+      std::cout << "PASS  error: " << c.name << "\n";
+    } else {
+      ++failed;
+      std::cout << "FAIL  error: " << c.name << "\n"
+                << "      input:    " << c.input << "\n"
+                << "      expected: " << prefix << (c.exact ? "" : "...") << c.text
+                << (c.exact ? "" : "...") << "\n"
+                << "      got:      " << got << "\n";
+    }
+  }
+
+  // Valid input must not raise an error.
+  ++errTotal;
+  if (parseError("def f(a) { return a; }\nf(1);") == "<no error>") {
+    std::cout << "PASS  error: valid program raises nothing\n";
+  } else {
+    ++failed;
+    std::cout << "FAIL  error: valid program raised an error\n";
+  }
+
+  size_t total = cases.size() + errTotal;
+  std::cout << "\n" << (total - failed) << "/" << total << " passed\n";
   return failed == 0 ? 0 : 1;
 }
