@@ -21,7 +21,10 @@ enum Token{
 class Tokenizer {
   public:
     std::string IdStr;
-    double NumVal;
+    double NumVal = 0;
+
+    int tokRow = 1;
+    int tokCol = 1;
 
     explicit Tokenizer(std::istream &input) : in(input) {}
     int gettok();
@@ -29,4 +32,11 @@ class Tokenizer {
   private:
     std::istream &in;
     int LastChar = ' ';
+
+    // For error messages
+    int row = 1;
+    int col = 0;
+
+    // Helper method
+    void consume();
 };

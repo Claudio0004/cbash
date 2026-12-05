@@ -4,18 +4,31 @@
 #include<cstdio>
 #include<cstdlib>
 
+void Tokenizer::consume(){
+  if(LastChar == '\n'){
+    col = 1;
+    row++;
+  }
+  else col++;
+  LastChar = in.get();
+}
+
 int Tokenizer::gettok(){
   while (true) {
-    while (isspace(LastChar))
-      LastChar = in.get();
+    while (isspace(LastChar)){
+      consume();
+    }
 
     if (LastChar == '#') {
       while (LastChar != '\n' && LastChar != EOF)
-        LastChar = in.get();
-      continue;                 // there may be more whitespace or another comment
+        consume();
+      continue; // there may be more whitespace or another comment
     }
     break;
   }
+
+  tokRow = row;
+  tokCol = col;
 
   if(LastChar == EOF){
     return TOK_EOF;
@@ -27,7 +40,7 @@ int Tokenizer::gettok(){
     NumStr = LastChar;
     bool PointFlag = false; // true if we've already encountered a '.'
 
-    LastChar = in.get();
+    consume();
     while(isdigit(LastChar) || LastChar == '.'){
       if(LastChar == '.'){
         if(!PointFlag){
@@ -41,7 +54,7 @@ int Tokenizer::gettok(){
         }
       }
       NumStr += LastChar;
-      LastChar = in.get();
+      consume();
     }
 
     NumVal = strtod(NumStr.c_str(), nullptr);
@@ -52,10 +65,10 @@ int Tokenizer::gettok(){
   if(isalpha(LastChar) || LastChar == '_'){
     IdStr = LastChar;
 
-    LastChar = in.get();
+    consume();
     while(isalnum(LastChar) || LastChar == '_'){
       IdStr += LastChar;
-      LastChar = in.get();
+      consume();
     }
 
     if (IdStr == "if")
@@ -82,6 +95,6 @@ int Tokenizer::gettok(){
 
   // Returns the value itself if no match
   int tmp = LastChar;
-  LastChar = in.get();
+  consume();
   return tmp;
 }

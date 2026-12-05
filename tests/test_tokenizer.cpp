@@ -1,3 +1,6 @@
+// Build (from the project root):
+//   g++ tests/test_tokenizer.cpp src/tokenizer.cpp -o test_tokenizer
+
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -49,6 +52,34 @@ static bool eofIsSticky() {
   if (t.gettok() != TOK_ID) return false;
   for (int i = 0; i < 4; ++i)
     if (t.gettok() != TOK_EOF) return false;
+  return true;
+}
+
+// Same as tokenize(), but each token carries its start position: tok[row:col]
+static std::string tokenizeWithPositions(const std::string &src) {
+  std::istringstream in(src);
+  Tokenizer t(in);
+  std::string out;
+  for (int count = 0; count < 1000; ++count) {
+    int tok = t.gettok();
+    if (!out.empty()) out += " ";
+    out += render(t, tok) + "[" + std::to_string(t.tokRow) + ":" +
+           std::to_string(t.tokCol) + "]";
+    if (tok == TOK_EOF) return out;
+  }
+  return out + " ...TOO MANY TOKENS";
+}
+
+// Once EOF is reached, its position must not drift on further calls.
+static bool eofPositionIsStable() {
+  std::istringstream in("a\n");
+  Tokenizer t(in);
+  while (t.gettok() != TOK_EOF) {}
+  int row = t.tokRow, col = t.tokCol;
+  for (int i = 0; i < 4; ++i) {
+    if (t.gettok() != TOK_EOF) return false;
+    if (t.tokRow != row || t.tokCol != col) return false;
+  }
   return true;
 }
 
@@ -126,6 +157,7 @@ int main() {
   };
 
   int failed = 0;
+  int posTotal = 0;
   for (const Case &c : cases) {
     std::string got = tokenize(c.input);
     if (got == c.expected) {
@@ -139,14 +171,71 @@ int main() {
     }
   }
 
-  int total = static_cast<int>(cases.size()) + 1;
-  if (eofIsSticky()) {
-    std::cout << "PASS  EOF is sticky\n";
-  } else {
-    ++failed;
-    std::cout << "FAIL  EOF is sticky (gettok after EOF did not keep returning EOF)\n";
+  // --- position tracking ------------------------------------------------
+  std::vector<Case> posCases = {
+    {"pos: empty input",         "",                "EOF[1:1]"},
+    {"pos: single token",        "a",               "ID(a)[1:1] EOF[1:2]"},
+    {"pos: leading spaces",      "  a",             "ID(a)[1:3] EOF[1:4]"},
+    {"pos: leading tab",         "\ta",             "ID(a)[1:2] EOF[1:3]"},
+    {"pos: spaces between",      "ab cd",           "ID(ab)[1:1] ID(cd)[1:4] EOF[1:6]"},
+    {"pos: trailing newline",    "a\n",             "ID(a)[1:1] EOF[2:1]"},
+    {"pos: newline after id",    "a\nb",            "ID(a)[1:1] ID(b)[2:1] EOF[2:2]"},
+    {"pos: newline after number", "1\n2",           "NUM(1)[1:1] NUM(2)[2:1] EOF[2:2]"},
+    {"pos: newline after char",  ";\nx",            ";[1:1] ID(x)[2:1] EOF[2:2]"},
+    {"pos: blank lines",         "a\nb\n\nc",       "ID(a)[1:1] ID(b)[2:1] ID(c)[4:1] EOF[4:2]"},
+    {"pos: leading blank lines", "\n\n  a",         "ID(a)[3:3] EOF[3:4]"},
+    {"pos: indented second line", "ab cd\n  ef",    "ID(ab)[1:1] ID(cd)[1:4] ID(ef)[2:3] EOF[2:5]"},
+    {"pos: CRLF line ending",    "a\r\nb",          "ID(a)[1:1] ID(b)[2:1] EOF[2:2]"},
+    {"pos: assignment",          "x = 1;",          "ID(x)[1:1] =[1:3] NUM(1)[1:5] ;[1:6] EOF[1:7]"},
+    {"pos: no spaces",           "a<4",             "ID(a)[1:1] <[1:2] NUM(4)[1:3] EOF[1:4]"},
+    {"pos: decimal",             "1.5 + z",         "NUM(1.5)[1:1] +[1:5] ID(z)[1:7] EOF[1:8]"},
+    {"pos: trailing dot",        "5.",              "NUM(5)[1:1] .[1:2] EOF[1:3]"},
+    {"pos: two dots",            "1.2.3",           "NUM(1.2)[1:1] .[1:4] NUM(3)[1:5] EOF[1:6]"},
+    {"pos: unknown chars",       "@ $",             "@[1:1] $[1:3] EOF[1:4]"},
+    {"pos: comment line first",  "# c\na",          "ID(a)[2:1] EOF[2:2]"},
+    {"pos: consecutive comments", "# a\n# b\nc",    "ID(c)[3:1] EOF[3:2]"},
+    {"pos: comment then blanks", "# x\n\n  1.5 + z",
+                                 "NUM(1.5)[3:3] +[3:7] ID(z)[3:9] EOF[3:10]"},
+    {"pos: trailing comment",    "a # c\nb",        "ID(a)[1:1] ID(b)[2:1] EOF[2:2]"},
+    {"pos: comment at EOF",      "a # c",           "ID(a)[1:1] EOF[1:6]"},
+    {"pos: function header",     "def f(a) {",
+                                 "DEF[1:1] ID(f)[1:5] ([1:6] ID(a)[1:7] )[1:8] {[1:10] EOF[1:11]"},
+    {"pos: multi-line function", "def f(a) {\n  return a;\n}",
+                                 "DEF[1:1] ID(f)[1:5] ([1:6] ID(a)[1:7] )[1:8] {[1:10] "
+                                 "RETURN[2:3] ID(a)[2:10] ;[2:11] }[3:1] EOF[3:2]"},
+  };
+
+  for (const Case &c : posCases) {
+    ++posTotal;
+    std::string got = tokenizeWithPositions(c.input);
+    if (got == c.expected) {
+      std::cout << "PASS  " << c.name << "\n";
+    } else {
+      ++failed;
+      std::cout << "FAIL  " << c.name << "\n"
+                << "      input:    " << c.input << "\n"
+                << "      expected: " << c.expected << "\n"
+                << "      got:      " << got << "\n";
+    }
   }
 
+  // --- sticky EOF checks ------------------------------------------------
+  struct Check { const char *name; bool ok; };
+  std::vector<Check> checks = {
+    {"EOF is sticky",              eofIsSticky()},
+    {"EOF position is stable",     eofPositionIsStable()},
+  };
+  for (const Check &c : checks) {
+    ++posTotal;
+    if (c.ok) {
+      std::cout << "PASS  " << c.name << "\n";
+    } else {
+      ++failed;
+      std::cout << "FAIL  " << c.name << "\n";
+    }
+  }
+
+  int total = static_cast<int>(cases.size()) + posTotal;
   std::cout << "\n" << (total - failed) << "/" << total << " passed\n";
   return failed == 0 ? 0 : 1;
 }
