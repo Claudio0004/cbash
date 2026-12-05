@@ -34,8 +34,9 @@ int precOf(int tok) {
   return info ? info->prec : -1;
 }
 
-[[noreturn]] void fail(const std::string &msg) {
-  throw std::runtime_error(msg);
+[[noreturn]] void Parser::fail(const std::string &msg) {
+  throw std::runtime_error(std::to_string(tokenizer->tokRow) + ":" +
+                           std::to_string(tokenizer->tokCol) + ": " + msg);
 }
 
 }  // namespace
