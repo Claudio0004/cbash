@@ -49,9 +49,11 @@ void Parser::advance() { curTok = tokenizer->gettok(); }
 
 void Parser::expect(int t) {
   if (curTok != t)
-    fail("expected token " + std::to_string(t) + ", got " + std::to_string(curTok));
+    fail("expected token " + tokenizer->resolveTok(t) + ", got " + tokenizer->resolveTok(curTok));
   advance();
 }
+
+
 
 // ---------------------------------------------------------------------------
 // Top level

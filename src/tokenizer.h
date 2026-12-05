@@ -28,6 +28,7 @@ class Tokenizer {
 
     explicit Tokenizer(std::istream &input) : in(input) {}
     int gettok();
+    std::string resolveTok(int t);
 
   private:
     std::istream &in;
