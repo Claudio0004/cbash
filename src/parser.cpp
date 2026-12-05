@@ -33,12 +33,6 @@ int precOf(int tok) {
   const OpInfo *info = lookupOp(tok);
   return info ? info->prec : -1;
 }
-
-[[noreturn]] void Parser::fail(const std::string &msg) {
-  throw std::runtime_error(std::to_string(tokenizer->tokRow) + ":" +
-                           std::to_string(tokenizer->tokCol) + ": " + msg);
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -53,7 +47,10 @@ void Parser::expect(int t) {
   advance();
 }
 
-
+[[noreturn]] void Parser::fail(const std::string &msg) {
+  throw std::runtime_error(std::to_string(tokenizer->tokRow) + ":" +
+                           std::to_string(tokenizer->tokCol) + ": " + msg);
+}
 
 // ---------------------------------------------------------------------------
 // Top level
@@ -243,7 +240,7 @@ std::unique_ptr<ASTNode> Parser::parsePrimary() {
     return std::make_unique<ASTUnaryOp>(op, parsePrimary());
   }
 
-  fail("expected expression, got token " + std::to_string(curTok));
+  fail("expected expression, got token " + tokenizer->resolveTok(curTok));
 }
 
 // binoprh ::= (op primary)*   -- precedence climbing

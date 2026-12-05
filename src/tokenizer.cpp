@@ -5,7 +5,7 @@
 #include<cstdlib>
 
 // Pretty print token for error messages
-std::string resolveTok(int t){
+std::string Tokenizer::resolveTok(int t){
   switch(t){
     case -1:
       return "EOF";

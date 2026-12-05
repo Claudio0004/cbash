@@ -12,7 +12,7 @@ class Parser {
 
     void advance();
     void expect(int t);
-    [[no return]] void fail(const std::string &msg);
+    [[noreturn]] void fail(const std::string &msg);
 
     std::unique_ptr<ASTFunction> parseFunction();
     std::unique_ptr<ASTImport> parseImport();
