@@ -5,19 +5,16 @@
 #include<cstdlib>
 
 int Tokenizer::gettok(){
-  // Ignore ' ', '\f', '\n', '\r', '\t', '\v'
-  while(isspace(LastChar)){
-    LastChar = in.get();
-  }
+  while (true) {
+    while (isspace(LastChar))
+      LastChar = in.get();
 
-  // Ignore comments
-  if(LastChar == '#'){
-    while(LastChar != '\n'){
-      LastChar = in.get();
+    if (LastChar == '#') {
+      while (LastChar != '\n' && LastChar != EOF)
+        LastChar = in.get();
+      continue;                 // there may be more whitespace or another comment
     }
-    while(isspace(LastChar)){
-      LastChar = in.get();
-    }
+    break;
   }
 
   if(LastChar == EOF){
@@ -35,6 +32,9 @@ int Tokenizer::gettok(){
       if(LastChar == '.'){
         if(!PointFlag){
           PointFlag = true;
+          int next = in.get();
+          in.unget();
+          if(!isdigit(next)) break; // this way 1.x outputs "1", "." and "x" rather than "1." and "x"
         }
         else{
           break;
