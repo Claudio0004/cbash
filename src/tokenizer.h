@@ -1,5 +1,6 @@
 #pragma once
 
+#include<istream>
 #include<string>
 
 enum Token{
@@ -21,8 +22,11 @@ class Tokenizer {
   public:
     std::string IdStr;
     double NumVal;
+
+    explicit Tokenizer(std::istream &input) : in(input) {}
     int gettok();
 
   private:
+    std::istream &in;
     int LastChar = ' ';
 };

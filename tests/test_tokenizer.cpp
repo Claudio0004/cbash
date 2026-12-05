@@ -3,7 +3,7 @@
 
 int main(){
   std::string input;
-  Tokenizer tokenizer;
+  Tokenizer tokenizer(std::cin);
   int token = 0;
 
   while(token != TOK_EOF){
