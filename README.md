@@ -11,8 +11,11 @@ C-style elements include:
 
 cbash supports function definitions, function calls, imports, assignments, arithmetic expressions, selection and iteration as well as addition, subtraction, multiplication, division, less-than comparison, arithmetic negation and logical not (!). Floating point numbers are the only supported type, and logical not is defined as follows: if the operand is 0, then the expression resolves to 1, otherwise the expression resolves to 0.
 
+## Usage
+Compile with `g++ -std=c++17 $(llvm-config --cxxflags) -fexceptions -frtti     src/*.cpp -o cbashc     $(llvm-config --ldflags --libs core --system-libs)` from root, then run `./cbashc <script.cb> [target]` to produce `target.ll` and the executable `target`.
+
 ## How It Works
-`src/tokenizer.cpp` contains the `Tokenizer` class, which produces a stream of tokens. Those tokens are parsed by a `Parser` object, defined in `src/parser.cpp`, producing the AST. `src/ast.h` defines the AST node classes and implements the *visitor pattern*: a visitor of the AST must extend the `Visitor` class, and therefore implement a `visit(AST[NodeClass])` method for each node class. Every node class has an `accept(Visitor)` method which forwards to the matching `visit`. The `CodeGen` class is a `Visitor` that generates code from the AST using llvm. The advantage of this architecture is that one can add multiple passes (e.g. `TreePrinter` in [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp)) without having to change the AST nodes' definition.
+`src/tokenizer.cpp` contains the `Tokenizer` class, which produces a stream of tokens. Those tokens are parsed by a `Parser` object, defined in `src/parser.cpp`, producing the AST. `src/ast.h` defines the AST node classes and implements the *visitor pattern*: a visitor of the AST must extend the `Visitor` class, and therefore implement a `visit(AST[NodeClass])` method for each node class. Every node class has an `accept(Visitor)` method which forwards to the matching `visit`. The `CodeGen` class is a `Visitor` that generates code from the AST using llvm. The advantage of this architecture is that one can add multiple passes (e.g. `TreePrinter` in [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp)) without having to change the AST nodes' definition. The [driver](https://github.com/Claudio0004/cbash/blob/main/src/driver.cpp) puts it all together and outputs the IR to a `.ll` file, then uses clang to compile the IR into executable code.
 
 ## Examples
 
@@ -27,7 +30,7 @@ while (counter < 10) do
     counter = counter + 1;
 done
 ```
-produces the syntax tree:
+produces the following syntax tree:
 ```
 Program
 ├─ BinaryOp =
@@ -51,4 +54,43 @@ Program
          └─ BinaryOp +
             ├─ Var counter
             └─ Num 1
+```
+and the generated IR is:
+```
+; ModuleID = 'cbash'
+source_filename = "cbash"
+
+@var.counter = internal global double 0.000000e+00
+@var.sum = internal global double 0.000000e+00
+
+declare double @print(double)
+
+define i32 @main() {
+entry:
+  store double 0.000000e+00, ptr @var.counter, align 8
+  store double 0.000000e+00, ptr @var.sum, align 8
+  br label %while.cond
+
+while.cond:                                       ; preds = %while.body, %entry
+  %counter = load double, ptr @var.counter, align 8
+  %0 = fcmp olt double %counter, 1.000000e+01
+  %lttmp = uitofp i1 %0 to double
+  %cond = fcmp one double %lttmp, 0.000000e+00
+  br i1 %cond, label %while.body, label %while.end
+
+while.body:                                       ; preds = %while.cond
+  %sum = load double, ptr @var.sum, align 8
+  %counter1 = load double, ptr @var.counter, align 8
+  %addtmp = fadd double %sum, %counter1
+  store double %addtmp, ptr @var.sum, align 8
+  %counter2 = load double, ptr @var.counter, align 8
+  %addtmp3 = fadd double %counter2, 1.000000e+00
+  store double %addtmp3, ptr @var.counter, align 8
+  br label %while.cond
+
+while.end:                                        ; preds = %while.cond
+  %sum4 = load double, ptr @var.sum, align 8
+  %calltmp = call double @print(double %sum4)
+  ret i32 0
+}
 ```
