@@ -255,8 +255,6 @@ void CodeGen::visit(ASTIf &n) {
 
 void CodeGen::visit(ASTWhile &n){
   llvm::Function *fn = builder.GetInsertBlock()->getParent();
-  llvm::Value *cond = toBool(gen(*n.cond));
-
   llvm::BasicBlock *condBB = llvm::BasicBlock::Create(ctx, "while.cond");
   llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(ctx, "while.body");
   llvm::BasicBlock *endBB = llvm::BasicBlock::Create(ctx, "while.end");
@@ -264,6 +262,7 @@ void CodeGen::visit(ASTWhile &n){
   builder.CreateBr(condBB);
 
   startBlock(condBB, fn);
+  llvm::Value *cond = toBool(gen(*n.cond));
   builder.CreateCondBr(cond, bodyBB, endBB);
 
   startBlock(bodyBB, fn);
