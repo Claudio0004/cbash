@@ -1,4 +1,6 @@
 # second() resolves x through its caller's environment
+import print(s);
+
 def first() {
     x = 10;
     return second();
@@ -9,3 +11,4 @@ def second() {
 }
 
 result = first();
+print(result);

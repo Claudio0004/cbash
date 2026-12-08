@@ -1,6 +1,9 @@
 # Logical negation: zero becomes 1; nonzero becomes 0
+import print(s);
+
 zero = 0;
 nonzero = 42;
+result = 0;
 
 a = !zero;
 b = !nonzero;
@@ -13,3 +16,5 @@ if (!zero) {
 else {
     result = 200;
 }
+
+print(result);

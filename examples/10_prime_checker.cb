@@ -1,4 +1,6 @@
 # Check whether a positive integer is prime using supported operators
+import print(s);
+
 def is_prime(n) {
     if (n < 2) {
         return 0;
@@ -22,6 +24,7 @@ def is_prime(n) {
 
 number = 17;
 result = is_prime(number);
+answer = 0;
 
 if (result) {
     answer = 1;
@@ -29,3 +32,5 @@ if (result) {
 else {
     answer = 0;
 }
+
+print(answer);

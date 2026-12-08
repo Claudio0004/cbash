@@ -1,4 +1,6 @@
 # Count pairs where j is less than i
+import print(s);
+
 i = 0;
 sum = 0;
 
@@ -14,3 +16,5 @@ while (i < 5) do
 
     i = i + 1;
 done
+
+print(sum);

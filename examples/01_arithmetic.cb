@@ -1,4 +1,6 @@
 # Basic arithmetic
+import print(x);
+
 x = 10;
 y = 5;
 
@@ -8,3 +10,4 @@ product = x * y;
 quotient = x / y;
 
 result = sum + product / difference;
+print(result);

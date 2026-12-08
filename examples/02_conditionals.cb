@@ -1,5 +1,8 @@
 # if, elif, and else
+import print(s);
+
 x = 15;
+result = 0;
 
 if (x < 10) {
     result = 1;
@@ -10,3 +13,5 @@ elif (x < 20) {
 else {
     result = 3;
 }
+
+print(result);

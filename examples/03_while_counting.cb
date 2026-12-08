@@ -1,4 +1,6 @@
 # Count from 0 to 9 and accumulate the values
+import print(s);
+
 counter = 0;
 sum = 0;
 
@@ -6,3 +8,5 @@ while (counter < 10) do
     sum = sum + counter;
     counter = counter + 1;
 done
+
+print(sum);

@@ -1,4 +1,6 @@
 # Recursive factorial
+import print(s);
+
 def factorial(n) {
     if (n < 2) {
         return 1;
@@ -9,3 +11,4 @@ def factorial(n) {
 }
 
 result = factorial(5);
+print(result);

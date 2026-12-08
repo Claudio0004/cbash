@@ -2,6 +2,7 @@
 import sin(x);
 import cos(x);
 import sqrt(x);
+import print(s);
 
 # Define an ordinary cbash function
 def pythagorean(a, b) {
@@ -9,3 +10,4 @@ def pythagorean(a, b) {
 }
 
 result = pythagorean(3, 4);
+print(result);
