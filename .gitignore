@@ -2,6 +2,5 @@ docs/ideas.txt
 docs/architecture.txt
 **.out
 **.swp
-/test_parser
-/test_tokenizer
-/print_ast
+/exe
+cbashc
