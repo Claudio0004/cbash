@@ -24,6 +24,8 @@ Compile with `g++ -std=c++17 $(llvm-config --cxxflags) -fexceptions -frtti     s
 Script examples can be found in [/examples](https://github.com/Claudio0004/cbash/tree/main/examples). You can print the syntax tree of a cbash script using [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp). The following code from `examples/03_while_counting.cb`:
 ```
 # Count from 0 to 9 and accumulate the values
+import print(s);
+
 counter = 0;
 sum = 0;
 
@@ -31,31 +33,37 @@ while (counter < 10) do
     sum = sum + counter;
     counter = counter + 1;
 done
+
+print(sum);
 ```
 produces the following syntax tree:
 ```
 Program
+├─ Import
+│  └─ Prototype print(s)
 ├─ BinaryOp =
 │  ├─ Var counter
 │  └─ Num 0
 ├─ BinaryOp =
 │  ├─ Var sum
 │  └─ Num 0
-└─ While
-   ├─ cond: BinaryOp <
-   │  ├─ Var counter
-   │  └─ Num 10
-   └─ body: Block
-      ├─ BinaryOp =
-      │  ├─ Var sum
-      │  └─ BinaryOp +
-      │     ├─ Var sum
-      │     └─ Var counter
-      └─ BinaryOp =
-         ├─ Var counter
-         └─ BinaryOp +
-            ├─ Var counter
-            └─ Num 1
+├─ While
+│  ├─ cond: BinaryOp <
+│  │  ├─ Var counter
+│  │  └─ Num 10
+│  └─ body: Block
+│     ├─ BinaryOp =
+│     │  ├─ Var sum
+│     │  └─ BinaryOp +
+│     │     ├─ Var sum
+│     │     └─ Var counter
+│     └─ BinaryOp =
+│        ├─ Var counter
+│        └─ BinaryOp +
+│           ├─ Var counter
+│           └─ Num 1
+└─ Call print
+   └─ arg: Var sum
 ```
 and the generated IR is:
 ```
