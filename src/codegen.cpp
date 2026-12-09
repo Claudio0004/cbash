@@ -14,6 +14,14 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Verifier.h"
 
+#include "llvm/IR/LegacyPassManager.h"
+#include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/TargetSelect.h"
+#include "llvm/Target/TargetMachine.h"
+#include "llvm/Target/TargetOptions.h"
+#include "llvm/TargetParser/Host.h"
+
 namespace {
 
 [[noreturn]] void error(const std::string &msg) {
@@ -53,6 +61,28 @@ void CodeGen::optimize(){
 
   // Run optimizations
   modPM.run(mod, modAM);
+}
+
+void CodeGen::emitObject(const std::string &filename){
+  llvm::InitializeNativeTarget();
+  llvm::InitializeNativeTargetAsmPrinter();
+
+  std::string triple = llvm::sys::getDefaultTargetTriple();
+  std::string err;
+  const llvm::Target *target = llvm::TargetRegistry::lookupTarget(triple, err);
+  if (!target) error(err);
+
+  llvm::TargetMachine *tm = target->createTargetMachine(triple, "generic", "", llvm::TargetOptions(), llvm::Reloc::PIC_);
+
+  mod.setTargetTriple(triple);
+  mod.setDataLayout(tm->createDataLayout());
+
+  std::error_code ec;
+  llvm::raw_fd_ostream out(filename, ec, llvm::sys::fs::OF_None);
+
+  llvm::legacy::PassManager pm;
+  tm->addPassesToEmitFile(pm, out, nullptr, llvm::CodeGenFileType::ObjectFile);
+  pm.run(mod);
 }
 
 // Prints the textual IR

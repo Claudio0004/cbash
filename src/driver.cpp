@@ -34,12 +34,13 @@ int main(int argc, char **argv) {
     cg.optimize();
     llvm::raw_fd_ostream opt_os(llOptFilename, ec);
     cg.print(opt_os);
+    cg.emitObject(target + ".o");
   } catch (const std::runtime_error &e) {
     std::cerr << e.what() << "\n";
     return 1;
   }
 
-  std::string cmd = "clang -O2 " + llOptFilename + " src/runtime.c -o " + target;
+  std::string cmd = "clang " + target + ".o src/runtime.c -o " + target;
   system(cmd.c_str());
   return 0;
 }

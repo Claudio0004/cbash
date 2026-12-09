@@ -30,8 +30,9 @@ public:
   // Prints the textual IR (what ends up in a .ll file).
   void print(llvm::raw_ostream &os) const;
 
-  // Code optimization
+  // Code optimization and .o file generation
   void optimize();
+  void emitObject(const std::string &filename);
 
   void visit(ASTProgram &n) override;
   void visit(ASTFunction &n) override;
