@@ -17,7 +17,7 @@ The `main` function name is reserved. Note that "main" isn't a keyword, cbash al
 Compile with `g++ -std=c++17 $(llvm-config --cxxflags) -fexceptions -frtti     src/*.cpp -o cbashc     $(llvm-config --ldflags --libs core --system-libs)` from root, then run `./cbashc <script.cb> [target]` to produce `target.ll` and the executable `target`.
 
 ## How It Works
-`src/tokenizer.cpp` contains the `Tokenizer` class, which produces a stream of tokens. Those tokens are parsed by a `Parser` object, defined in `src/parser.cpp`, producing the AST. `src/ast.h` defines the AST node classes and implements the *visitor pattern*: a visitor of the AST must extend the `Visitor` class, and therefore implement a `visit(AST[NodeClass])` method for each node class. Every node class has an `accept(Visitor)` method which forwards to the matching `visit`. The `CodeGen` class is a `Visitor` that generates code from the AST using llvm. The advantage of this architecture is that one can add multiple passes (e.g. `TreePrinter` in [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp)) without having to change the AST nodes' definition. The [driver](https://github.com/Claudio0004/cbash/blob/main/src/driver.cpp) puts it all together and outputs the IR to a `.ll` file, then uses clang to compile the IR into executable code.
+`src/tokenizer.cpp` contains the `Tokenizer` class, which produces a stream of tokens. Those tokens are parsed by a `Parser` object, defined in `src/parser.cpp`, producing the AST. `src/ast.h` defines the AST node classes and implements the *visitor pattern*: a visitor of the AST must extend the `Visitor` class, and therefore implement a `visit(AST[NodeClass])` method for each node class. Every node class has an `accept(Visitor)` method which forwards to the matching `visit`. The `CodeGen` class is a `Visitor` that generates code from the AST using llvm. The advantage of this architecture is that one can add multiple passes (e.g. `TreePrinter` in [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp)) without having to change the AST nodes' definition. The [driver](https://github.com/Claudio0004/cbash/blob/main/src/driver.cpp) puts it all together and calls `CodeGen::optimize()` to optimize the IR, outputs the pre-optimization IR to a `.ll` file and the optimized IR to a `.opt.ll` file, and finally uses clang to compile the optimized IR into executable code.
 
 ## Examples
 
@@ -65,7 +65,7 @@ Program
 └─ Call print
    └─ arg: Var sum
 ```
-and the generated IR is:
+the pre-optimization IR is:
 ```
 ; ModuleID = 'cbash'
 source_filename = "cbash"
@@ -101,6 +101,19 @@ while.body:                                       ; preds = %while.cond
 while.end:                                        ; preds = %while.cond
   %sum4 = load double, ptr @var.sum, align 8
   %calltmp = call double @print(double %sum4)
+  ret i32 0
+}
+```
+and the final IR is:
+```
+; ModuleID = 'cbash'
+source_filename = "cbash"
+
+declare double @print(double) local_unnamed_addr
+
+define noundef i32 @main() local_unnamed_addr {
+entry:
+  %calltmp = tail call double @print(double 4.500000e+01)
   ret i32 0
 }
 ```
