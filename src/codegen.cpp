@@ -38,6 +38,23 @@ void CodeGen::generate(ASTProgram &program) {
     error("invalid module:\n" + os.str());
 }
 
+// Optimize
+void CodeGen::optimize(){
+  passBuilder.registerModuleAnalyses(modAM);
+  passBuilder.registerCGSCCAnalyses(CGAM);
+  passBuilder.registerFunctionAnalyses(funcAM);
+  passBuilder.registerLoopAnalyses(loopAM);
+
+  // Connect analysis managers
+  passBuilder.crossRegisterProxies(loopAM, funcAM, CGAM, modAM);
+
+  // Create an O2 optimization pipeline
+  llvm::ModulePassManager modPM = passBuilder.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O2);
+
+  // Run optimizations
+  modPM.run(mod, modAM);
+}
+
 // Prints the textual IR
 void CodeGen::print(llvm::raw_ostream &os) const { mod.print(os, nullptr); }
 
@@ -287,7 +304,7 @@ void CodeGen::visit(ASTUnaryOp &n) {
   llvm::Value *v = gen(*n.operand);
   switch (n.op) {
     case UnOp::Neg: // arithmetical minus sign
-      lastValue = builder.CreateFNeg(v, "negtmp");
+      lastValue = builder.CreateFNeg(v, "negtmp"); // %negtmp = fneg double %v
       break;
     case UnOp::Not:  // 1.0 if the operand is 0, else 0.0
       lastValue = builder.CreateUIToFP(

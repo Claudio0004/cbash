@@ -6,6 +6,9 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
+#include "llvm/IR/PassManager.h"
+#include "llvm/Passes/PassBuilder.h"
+
 #include "llvm/Support/raw_ostream.h"
 
 // Generates LLVM IR from the AST.
@@ -26,6 +29,9 @@ public:
 
   // Prints the textual IR (what ends up in a .ll file).
   void print(llvm::raw_ostream &os) const;
+
+  // Code optimization
+  void optimize();
 
   void visit(ASTProgram &n) override;
   void visit(ASTFunction &n) override;
@@ -55,6 +61,15 @@ private:
   // State of the function currently being generated (null while in main).
   llvm::AllocaInst *retSlot = nullptr;
   llvm::BasicBlock *exitBB = nullptr;
+
+  // Create analysis managers
+  llvm::LoopAnalysisManager loopAM;
+  llvm::FunctionAnalysisManager funcAM;
+  llvm::CGSCCAnalysisManager CGAM;
+  llvm::ModuleAnalysisManager modAM;
+
+  // Create PassBuilder
+  llvm::PassBuilder passBuilder;
 
   // Helpers
   llvm::Value *gen(ASTNode &n);
