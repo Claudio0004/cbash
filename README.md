@@ -11,6 +11,8 @@ C-style elements include:
 
 cbash supports function definitions, function calls, imports, assignments, arithmetic expressions, selection and iteration as well as addition, subtraction, multiplication, division, less-than comparison, arithmetic negation and logical not (!). Floating point numbers are the only supported type, and logical not is defined as follows: if the operand is 0, then the expression resolves to 1, otherwise the expression resolves to 0.
 
+The `main` function name is reserved. Note that "main" isn't a keyword, cbash allows you to create a variable called "main", but not a function called "main".
+
 ## Usage
 Compile with `g++ -std=c++17 $(llvm-config --cxxflags) -fexceptions -frtti     src/*.cpp -o cbashc     $(llvm-config --ldflags --libs core --system-libs)` from root, then run `./cbashc <script.cb> [target]` to produce `target.ll` and the executable `target`.
 
