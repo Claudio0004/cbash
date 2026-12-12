@@ -12,6 +12,16 @@ cbash supports function definitions, function calls, imports, assignments, arith
 
 The `main` function name is reserved. Note that "main" isn't a keyword, cbash allows you to create a variable called "main", but not a function called "main".
 
+## Scoping
+cbash uses static scoping implemented with nested scopes, each with it's own symbol table. Every variable has to be declared before use, and the lookup is as follows: firstthe compiler looks for the variable in the current scope, then it checks the parent scope and so on. If a variable was not declared in the current scope or in any of its ancestors, then the usage is invalid.
+
+The following constructs open a new scope:
+- while statement
+- if statement
+- function definitions
+
+Every variable declared in toplevel belongs to the root scope.
+
 ## Usage
 Compile with `g++ -std=c++17 $(llvm-config --cxxflags) -fexceptions -frtti     src/*.cpp -o cbashc     $(llvm-config --ldflags --libs core --system-libs)` from root, then run `./cbashc <script.cb> [target]` to produce `target.ll` and the executable `target`.
 
