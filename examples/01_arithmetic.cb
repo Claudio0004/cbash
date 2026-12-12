@@ -1,13 +1,13 @@
-# Basic arithmetic
-import print(x);
+# Arithmetic operators, precedence, unary minus, and assignment
+import int printdbl(double s);
 
-x = 10;
-y = 5;
+def double calculate(double a, double b) {
+    double result;
+    result = -a + b * 3.0 / 2.0;
+    result = result - (a + b);
+    return result;
+}
 
-sum = x + y;
-difference = x - y;
-product = x * y;
-quotient = x / y;
-
-result = sum + product / difference;
-print(result);
+double answer;
+answer = calculate(4, 6);
+printdbl(answer);

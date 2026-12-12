@@ -1,0 +1,26 @@
+# Combined imports, declarations, calls, arithmetic, selection, and iteration
+import int printdbl(double value);
+
+def double accumulate(double count, double initial) {
+    double index;
+    double total;
+    index = 0.0;
+    total = initial;
+
+    while (index < count) do
+        if (!(index - 2.0)) {
+            total = total + 1;
+        } elif (index < 2.0) {
+            total = total + index * 2.0;
+        } else {
+            total = total - 1.0;
+        }
+        index = index + 1.0;
+    done
+
+    return total;
+}
+
+double final_value;
+final_value = accumulate(4.0, 3.0);
+printdbl(final_value);

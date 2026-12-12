@@ -15,7 +15,9 @@ enum Token{
   TOK_DONE = -9,
   TOK_RETURN = -10,
   TOK_IMPORT = -11,
-  TOK_DEF = -12
+  TOK_DEF = -12,
+  TOK_INT = -13,
+  TOK_DOUBLE = -14
 };
 
 class Tokenizer {

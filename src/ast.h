@@ -7,10 +7,11 @@
 class ASTProgram; class ASTFunction; class ASTPrototype;
 class ASTImport; class ASTBlock; class ASTIf; class ASTWhile;
 class ASTReturn; class ASTBinaryOp; class ASTUnaryOp;
-class ASTNum; class ASTVar; class ASTCall;
+class ASTNum; class ASTVar; class ASTCall; class ASTDeclaration;
 
 enum class BinOp { Assign, Less, Add, Sub, Mul, Div };
 enum class UnOp  { Neg, Not };
+enum class Type {Int, Double};
 
 class Visitor {
 public:
@@ -27,6 +28,7 @@ public:
   virtual void visit(ASTNum &n) = 0;
   virtual void visit(ASTVar &n) = 0;
   virtual void visit(ASTCall &n) = 0;
+  virtual void visit(ASTDeclaration &n) = 0;
 
   virtual ~Visitor() = default;
 };
@@ -64,11 +66,12 @@ public:
 
 class ASTPrototype : public ASTNode{
 public:
+  Type type;
   std::string name;
-  std::vector<std::string> args;
+  std::vector<std::pair<Type, std::string>> args;
 
-  ASTPrototype(const std::string name, std::vector<std::string> args)
-    : name(name), args(std::move(args)){}
+  ASTPrototype(Type type, const std::string name, std::vector<std::pair<Type, std::string>> args)
+    : type(type), name(name), args(std::move(args)){}
 
   void accept(Visitor &v) override {
     v.visit(*this);
@@ -179,7 +182,8 @@ class ASTVar : public ASTNode{
 public:
   std::string name;
 
-  ASTVar(const std::string name) : name(name){}
+  ASTVar(const std::string name)
+  : name(name){}
 
   void accept(Visitor &v) override {
     v.visit(*this);
@@ -193,6 +197,18 @@ public:
 
   ASTCall(const std::string fname, std::vector<std::unique_ptr<ASTNode>> args)
     : fname(fname), args(std::move(args)){}
+
+  void accept(Visitor &v) override {
+    v.visit(*this);
+  }
+};
+
+class ASTDeclaration : public ASTNode{
+public:
+  Type type;
+  std::string name;
+
+  ASTDeclaration(Type type, const std::string name) : type(type), name(name){}
 
   void accept(Visitor &v) override {
     v.visit(*this);

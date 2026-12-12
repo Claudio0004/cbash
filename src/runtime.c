@@ -3,4 +3,5 @@
 #include <stdlib.h>
 #include <math.h>
 
-double print(double x) { printf("%g\n", x); return 0; }
+int printdbl(double x) { printf("%g\n", x); return 0; }
+int printint(int x) { printf("%d\n", x); return 0; }

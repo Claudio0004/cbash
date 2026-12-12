@@ -1,0 +1,14 @@
+# Function definitions, parameters, calls, and nested calls
+import int printdbl(double s);
+
+def double square(double x) {
+    return x * x;
+}
+
+def double combine(double left, double right) {
+    return square(left) + square(right);
+}
+
+double value;
+value = combine(3.0, square(2.0));
+printdbl(value);

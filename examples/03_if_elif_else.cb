@@ -1,0 +1,20 @@
+# Selection with if, elif, and else
+import int printdbl(double s);
+
+def double grade(double score) {
+    double result;
+    if (score < 50.0) {
+        result = 0.0;
+    } elif (score < 75.0) {
+        result = 1.0;
+    } elif (score < 90.0) {
+        result = 2.0;
+    } else {
+        result = 3.0;
+    }
+    return result;
+}
+
+double level;
+level = grade(82.0);
+printdbl(level);

@@ -1,0 +1,19 @@
+# Nested blocks and lexical visibility of outer-scope variables
+import int printdbl(double s);
+
+def double outer(double start) {
+    double total;
+    total = start;
+    if (start < 10.0) {
+        double increment;
+        increment = 2.0;
+        total = total + increment;
+    } else {
+        total = total - 1.0;
+    }
+    return total;
+}
+
+double result;
+result = outer(4.0);
+printdbl(result);

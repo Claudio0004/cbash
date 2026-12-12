@@ -31,6 +31,10 @@ std::string Tokenizer::resolveTok(int t){
       return "import";
     case -12:
       return "def";
+    case -13:
+      return "int";
+    case -14:
+      return "double";
     default:
       return std::string(1, char(t));
   }
@@ -122,6 +126,10 @@ int Tokenizer::gettok(){
       return TOK_DEF;
     if (IdStr == "import")
       return TOK_IMPORT;
+    if (IdStr == "int")
+      return TOK_INT;
+    if (IdStr == "double")
+      return TOK_DOUBLE;
 
     return TOK_ID;
   }

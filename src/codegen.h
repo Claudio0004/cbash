@@ -8,16 +8,15 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/Passes/PassBuilder.h"
-
 #include "llvm/Support/raw_ostream.h"
 
+struct Scope{
+  std::map<std::string, llvm::Value*> symTable;
+  Scope *parent;
+  std::vector<Scope*> children;
+};
+
 // Generates LLVM IR from the AST.
-//
-// Every cbash value is a double, so every function has type double(double...).
-// Variables use dynamic scoping through shallow binding: each variable name is
-// one global double, and a function saves and restores its parameters' globals
-// around its body.
-//
 // Top-level statements are collected into a synthesized `i32 main()`.
 class CodeGen : public Visitor {
 public:
@@ -47,12 +46,20 @@ public:
   void visit(ASTNum &n) override;
   void visit(ASTVar &n) override;
   void visit(ASTCall &n) override;
+  void visit(ASTDeclaration &n) override;
 
 private:
   llvm::LLVMContext ctx;
   llvm::Module mod;
   llvm::IRBuilder<> builder;
   llvm::Type *dbl;
+  llvm::Type *integer;
+
+  llvm::BasicBlock *exitBB = nullptr;
+
+  // Scope
+  Scope rootScope{};
+  Scope *currScope = &rootScope;
 
   // Results of visits. Expression nodes set lastValue, prototypes set
   // lastFunction. Statement nodes leave both untouched.
@@ -61,7 +68,6 @@ private:
 
   // State of the function currently being generated (null while in main).
   llvm::AllocaInst *retSlot = nullptr;
-  llvm::BasicBlock *exitBB = nullptr;
 
   // Create analysis managers
   llvm::LoopAnalysisManager loopAM;
@@ -74,9 +80,11 @@ private:
 
   // Helpers
   llvm::Value *gen(ASTNode &n);
+  void makeScope();
+  void exitScope();
+  llvm::Value* lookup(const std::string &name);
+  llvm::Type* getLLVMType(Type type);
   bool terminated() const;
   void startBlock(llvm::BasicBlock *bb, llvm::Function *fn);
   llvm::Value *toBool(llvm::Value *v);
-  llvm::GlobalVariable *getVarGlobal(const std::string &name);
-  llvm::AllocaInst *entryAlloca(llvm::Function *fn, const std::string &name);
 };

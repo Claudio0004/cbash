@@ -1,0 +1,14 @@
+# Less-than comparison and logical not (zero becomes one; nonzero becomes zero)
+import int printdbl(double s);
+
+def double classify(double value) {
+    double below;
+    double is_zero;
+    below = value < 10.0;
+    is_zero = !value;
+    return below + is_zero;
+}
+
+double status;
+status = classify(0.0);
+printdbl(status);

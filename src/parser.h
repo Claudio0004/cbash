@@ -26,6 +26,7 @@ class Parser {
     std::unique_ptr<ASTNode> parsePrimary();
     std::unique_ptr<ASTNode> parseBinOpRhs(int minPrec, std::unique_ptr<ASTNode> lhs);
     std::unique_ptr<ASTNode> parseParenExpr();
+    std::unique_ptr<ASTDeclaration> parseDeclaration();
 
   public:
     Parser(std::unique_ptr<Tokenizer> tokenizer)

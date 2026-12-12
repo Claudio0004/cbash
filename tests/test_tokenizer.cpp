@@ -1,241 +1,629 @@
-// Build (from the project root):
-//   g++ tests/test_tokenizer.cpp src/tokenizer.cpp -o test_tokenizer
-
-#include <iomanip>
-#include <iostream>
-#include <sstream>
-#include <string>
-#include <vector>
+// Standalone tests for Tokenizer (no external framework required).
+//
+// Layout:
+//   root/src/tokenizer.h
+//   root/src/tokenizer.cpp
+//   root/tests/test_tokenizer.cpp   <- this file
+//
+// Build & run (from root/):
+//   g++ -std=c++17 -Wall -Wextra -o tests/test_tokenizer tests/test_tokenizer.cpp src/tokenizer.cpp
+//   ./exe/test_tokenizer
+//
+// Exit code is 0 if all tests pass, 1 otherwise.
 
 #include "../src/tokenizer.h"
 
-static std::string render(Tokenizer &t, int tok) {
-  switch (tok) {
-    case TOK_EOF:    return "EOF";
-    case TOK_IF:     return "IF";
-    case TOK_ELSE:   return "ELSE";
-    case TOK_ELIF:   return "ELIF";
-    case TOK_WHILE:  return "WHILE";
-    case TOK_DO:     return "DO";
-    case TOK_DONE:   return "DONE";
-    case TOK_RETURN: return "RETURN";
-    case TOK_IMPORT: return "IMPORT";
-    case TOK_DEF:    return "DEF";
-    case TOK_ID:     return "ID(" + t.IdStr + ")";
-    case TOK_NUM: {
-      std::ostringstream ss;
-      ss << std::setprecision(15) << "NUM(" << t.NumVal << ")";
-      return ss.str();
-    }
-    default:
-      return std::string(1, static_cast<char>(tok));
-  }
-}
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
-static std::string tokenize(const std::string &src) {
-  std::istringstream in(src);  // must outlive the tokenizer
-  Tokenizer t(in);
-  std::string out;
-  for (int count = 0; count < 1000; ++count) {
-    int tok = t.gettok();
-    if (!out.empty()) out += " ";
-    out += render(t, tok);
-    if (tok == TOK_EOF) return out;
-  }
-  return out + " ...TOO MANY TOKENS";
-}
+// ---------------------------------------------------------------------------
+// Minimal test harness
+// ---------------------------------------------------------------------------
+static int g_checks = 0;
+static int g_failures = 0;
+static const char *g_currentTest = "";
 
-// After EOF, further calls must keep returning EOF.
-static bool eofIsSticky() {
-  std::istringstream in("a");
-  Tokenizer t(in);
-  if (t.gettok() != TOK_ID) return false;
-  for (int i = 0; i < 4; ++i)
-    if (t.gettok() != TOK_EOF) return false;
-  return true;
-}
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    ++g_checks;                                                                \
+    if (!(cond)) {                                                             \
+      ++g_failures;                                                            \
+      std::cerr << "  FAIL [" << g_currentTest << "] " << __FILE__ << ":"     \
+                << __LINE__ << ": " << #cond << "\n";                          \
+    }                                                                          \
+  } while (0)
 
-// Same as tokenize(), but each token carries its start position: tok[row:col]
-static std::string tokenizeWithPositions(const std::string &src) {
-  std::istringstream in(src);
-  Tokenizer t(in);
-  std::string out;
-  for (int count = 0; count < 1000; ++count) {
-    int tok = t.gettok();
-    if (!out.empty()) out += " ";
-    out += render(t, tok) + "[" + std::to_string(t.tokRow) + ":" +
-           std::to_string(t.tokCol) + "]";
-    if (tok == TOK_EOF) return out;
-  }
-  return out + " ...TOO MANY TOKENS";
-}
+#define CHECK_EQ(actual, expected)                                             \
+  do {                                                                         \
+    ++g_checks;                                                                \
+    auto _a = (actual);                                                        \
+    auto _e = (expected);                                                      \
+    if (!(_a == _e)) {                                                         \
+      ++g_failures;                                                            \
+      std::cerr << "  FAIL [" << g_currentTest << "] " << __FILE__ << ":"     \
+                << __LINE__ << ": " << #actual << " == " << #expected          \
+                << "\n      actual:   " << _a << "\n      expected: " << _e    \
+                << "\n";                                                       \
+    }                                                                          \
+  } while (0)
 
-// Once EOF is reached, its position must not drift on further calls.
-static bool eofPositionIsStable() {
-  std::istringstream in("a\n");
-  Tokenizer t(in);
-  while (t.gettok() != TOK_EOF) {}
-  int row = t.tokRow, col = t.tokCol;
-  for (int i = 0; i < 4; ++i) {
-    if (t.gettok() != TOK_EOF) return false;
-    if (t.tokRow != row || t.tokCol != col) return false;
-  }
-  return true;
-}
+#define CHECK_NEAR(actual, expected)                                           \
+  do {                                                                         \
+    ++g_checks;                                                                \
+    double _a = (actual);                                                      \
+    double _e = (expected);                                                    \
+    if (std::fabs(_a - _e) > 1e-9 * (1.0 + std::fabs(_e))) {                   \
+      ++g_failures;                                                            \
+      std::cerr << "  FAIL [" << g_currentTest << "] " << __FILE__ << ":"     \
+                << __LINE__ << ": " << #actual << " ~= " << #expected          \
+                << "\n      actual:   " << _a << "\n      expected: " << _e    \
+                << "\n";                                                       \
+    }                                                                          \
+  } while (0)
 
-struct Case {
-  const char *name;
-  std::string input;
-  std::string expected;
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+struct Tok {
+  int type;
+  int row;
+  int col;
+  std::string id;
+  double num;
 };
 
+// Tokenize the entire input, including the final TOK_EOF.
+static std::vector<Tok> lex(const std::string &src) {
+  std::istringstream ss(src);
+  Tokenizer t(ss);
+  std::vector<Tok> out;
+  for (int i = 0; i < 10000; ++i) { // guard against infinite loops
+    int k = t.gettok();
+    out.push_back({k, t.tokRow, t.tokCol, t.IdStr, t.NumVal});
+    if (k == TOK_EOF) break;
+  }
+  return out;
+}
+
+// Just the token types.
+static std::vector<int> types(const std::string &src) {
+  std::vector<int> r;
+  for (const Tok &t : lex(src)) r.push_back(t.type);
+  return r;
+}
+
+template <typename T>
+static std::ostream &operator<<(std::ostream &os, const std::vector<T> &v) {
+  os << "[";
+  for (size_t i = 0; i < v.size(); ++i) os << (i ? ", " : "") << v[i];
+  return os << "]";
+}
+
+// ---------------------------------------------------------------------------
+// EOF / empty input
+// ---------------------------------------------------------------------------
+static void test_empty_input() {
+  auto t = lex("");
+  CHECK_EQ(t.size(), (size_t)1);
+  CHECK_EQ(t[0].type, (int)TOK_EOF);
+  CHECK_EQ(t[0].row, 1);
+  CHECK_EQ(t[0].col, 1);
+}
+
+static void test_whitespace_only() {
+  auto t = lex("  \n  ");
+  CHECK_EQ(t.size(), (size_t)1);
+  CHECK_EQ(t[0].type, (int)TOK_EOF);
+  CHECK_EQ(t[0].row, 2);
+  CHECK_EQ(t[0].col, 3);
+}
+
+static void test_eof_is_sticky() {
+  std::istringstream ss("x");
+  Tokenizer t(ss);
+  CHECK_EQ(t.gettok(), (int)TOK_ID);
+  CHECK_EQ(t.gettok(), (int)TOK_EOF);
+  CHECK_EQ(t.gettok(), (int)TOK_EOF);
+  CHECK_EQ(t.gettok(), (int)TOK_EOF);
+}
+
+// ---------------------------------------------------------------------------
+// Numbers
+// ---------------------------------------------------------------------------
+static void test_integer() {
+  auto t = lex("42");
+  CHECK_EQ(t.size(), (size_t)2);
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 42.0);
+  CHECK_EQ(t[1].type, (int)TOK_EOF);
+}
+
+static void test_zero_and_leading_zeros() {
+  auto t = lex("0 007");
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 0.0);
+  CHECK_EQ(t[1].type, (int)TOK_NUM);
+  CHECK_NEAR(t[1].num, 7.0);
+}
+
+static void test_decimal() {
+  auto t = lex("3.14 0.5 10.25");
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 3.14);
+  CHECK_NEAR(t[1].num, 0.5);
+  CHECK_NEAR(t[2].num, 10.25);
+  CHECK_EQ(t[3].type, (int)TOK_EOF);
+}
+
+static void test_large_number() {
+  auto t = lex("123456789012");
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 123456789012.0);
+}
+
+static void test_trailing_dot_not_part_of_number() {
+  // "1." -> NUM(1), '.'
+  auto t = lex("1.");
+  CHECK_EQ(t.size(), (size_t)3);
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 1.0);
+  CHECK_EQ(t[1].type, (int)'.');
+  CHECK_EQ(t[1].col, 2);
+  CHECK_EQ(t[2].type, (int)TOK_EOF);
+}
+
+static void test_dot_followed_by_identifier() {
+  // "1.x" -> NUM(1), '.', ID(x)
+  auto t = lex("1.x");
+  CHECK_EQ(t.size(), (size_t)4);
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 1.0);
+  CHECK_EQ(t[1].type, (int)'.');
+  CHECK_EQ(t[2].type, (int)TOK_ID);
+  CHECK_EQ(t[2].id, std::string("x"));
+  CHECK_EQ(t[3].type, (int)TOK_EOF);
+}
+
+static void test_two_dots_in_number() {
+  // "1.2.3" -> NUM(1.2), '.', NUM(3)
+  auto t = lex("1.2.3");
+  CHECK_EQ(t.size(), (size_t)4);
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 1.2);
+  CHECK_EQ(t[0].col, 1);
+  CHECK_EQ(t[1].type, (int)'.');
+  CHECK_EQ(t[1].col, 4);
+  CHECK_EQ(t[2].type, (int)TOK_NUM);
+  CHECK_NEAR(t[2].num, 3.0);
+  CHECK_EQ(t[2].col, 5);
+}
+
+static void test_leading_dot_is_not_number() {
+  // ".5" -> '.', NUM(5)
+  auto t = lex(".5");
+  CHECK_EQ(t.size(), (size_t)3);
+  CHECK_EQ(t[0].type, (int)'.');
+  CHECK_EQ(t[1].type, (int)TOK_NUM);
+  CHECK_NEAR(t[1].num, 5.0);
+}
+
+static void test_number_followed_by_letters() {
+  // "12abc" -> NUM(12), ID(abc)
+  auto t = lex("12abc");
+  CHECK_EQ(t.size(), (size_t)3);
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_NEAR(t[0].num, 12.0);
+  CHECK_EQ(t[1].type, (int)TOK_ID);
+  CHECK_EQ(t[1].id, std::string("abc"));
+  CHECK_EQ(t[1].col, 3);
+}
+
+static void test_negative_number_is_minus_then_number() {
+  auto t = lex("-5");
+  CHECK_EQ(t.size(), (size_t)3);
+  CHECK_EQ(t[0].type, (int)'-');
+  CHECK_EQ(t[1].type, (int)TOK_NUM);
+  CHECK_NEAR(t[1].num, 5.0);
+}
+
+static void test_number_adjacent_to_symbols() {
+  CHECK_EQ(types("(1.5)"),
+           (std::vector<int>{'(', TOK_NUM, ')', TOK_EOF}));
+  CHECK_EQ(types("1+2"),
+           (std::vector<int>{TOK_NUM, '+', TOK_NUM, TOK_EOF}));
+}
+
+// ---------------------------------------------------------------------------
+// Identifiers
+// ---------------------------------------------------------------------------
+static void test_simple_identifier() {
+  auto t = lex("foo");
+  CHECK_EQ(t.size(), (size_t)2);
+  CHECK_EQ(t[0].type, (int)TOK_ID);
+  CHECK_EQ(t[0].id, std::string("foo"));
+}
+
+static void test_identifier_with_digits_and_underscores() {
+  auto t = lex("_x1 foo_bar2 _ __a__ A1");
+  CHECK_EQ(t[0].type, (int)TOK_ID);
+  CHECK_EQ(t[0].id, std::string("_x1"));
+  CHECK_EQ(t[1].id, std::string("foo_bar2"));
+  CHECK_EQ(t[2].id, std::string("_"));
+  CHECK_EQ(t[3].id, std::string("__a__"));
+  CHECK_EQ(t[4].id, std::string("A1"));
+  CHECK_EQ(t[5].type, (int)TOK_EOF);
+}
+
+static void test_identifier_value_updates_per_token() {
+  auto t = lex("abc d");
+  CHECK_EQ(t[0].id, std::string("abc"));
+  CHECK_EQ(t[1].id, std::string("d"));
+}
+
+static void test_identifier_terminated_by_symbol() {
+  auto t = lex("a+b");
+  CHECK_EQ(t.size(), (size_t)4);
+  CHECK_EQ(t[0].type, (int)TOK_ID);
+  CHECK_EQ(t[0].id, std::string("a"));
+  CHECK_EQ(t[1].type, (int)'+');
+  CHECK_EQ(t[2].type, (int)TOK_ID);
+  CHECK_EQ(t[2].id, std::string("b"));
+}
+
+static void test_identifier_cannot_start_with_digit() {
+  // "1abc" is NUM then ID, never a single identifier
+  auto t = lex("1abc");
+  CHECK_EQ(t[0].type, (int)TOK_NUM);
+  CHECK_EQ(t[1].type, (int)TOK_ID);
+}
+
+// ---------------------------------------------------------------------------
+// Keywords
+// ---------------------------------------------------------------------------
+static void test_all_keywords() {
+  const std::vector<std::pair<std::string, int>> kws = {
+      {"if", TOK_IF},         {"else", TOK_ELSE},     {"elif", TOK_ELIF},
+      {"while", TOK_WHILE},   {"do", TOK_DO},         {"done", TOK_DONE},
+      {"return", TOK_RETURN}, {"import", TOK_IMPORT}, {"def", TOK_DEF},
+      {"int", TOK_INT},       {"double", TOK_DOUBLE},
+  };
+  for (const auto &kw : kws) {
+    auto t = lex(kw.first);
+    CHECK_EQ(t.size(), (size_t)2);
+    CHECK_EQ(t[0].type, kw.second);
+    CHECK_EQ(t[1].type, (int)TOK_EOF);
+  }
+}
+
+static void test_keywords_are_case_sensitive() {
+  for (const char *s : {"If", "IF", "Else", "WHILE", "Int", "DOUBLE", "Def"}) {
+    auto t = lex(s);
+    CHECK_EQ(t[0].type, (int)TOK_ID);
+    CHECK_EQ(t[0].id, std::string(s));
+  }
+}
+
+static void test_keyword_prefixes_and_suffixes_are_identifiers() {
+  for (const char *s : {"iff", "elseif", "returns", "do_", "done1", "_if",
+                        "ifx", "xif", "integer", "doubles", "imports",
+                        "define", "whiles", "dont"}) {
+    auto t = lex(s);
+    CHECK_EQ(t.size(), (size_t)2);
+    CHECK_EQ(t[0].type, (int)TOK_ID);
+    CHECK_EQ(t[0].id, std::string(s));
+  }
+}
+
+static void test_do_done_double_distinct() {
+  CHECK_EQ(types("do done double"),
+           (std::vector<int>{TOK_DO, TOK_DONE, TOK_DOUBLE, TOK_EOF}));
+}
+
+static void test_keyword_adjacent_to_symbols() {
+  auto t = lex("if(x)");
+  CHECK_EQ(t.size(), (size_t)5);
+  CHECK_EQ(t[0].type, (int)TOK_IF);
+  CHECK_EQ(t[1].type, (int)'(');
+  CHECK_EQ(t[1].col, 3);
+  CHECK_EQ(t[2].type, (int)TOK_ID);
+  CHECK_EQ(t[3].type, (int)')');
+  CHECK_EQ(t[4].type, (int)TOK_EOF);
+}
+
+// ---------------------------------------------------------------------------
+// Single-character tokens
+// ---------------------------------------------------------------------------
+static void test_symbols_return_themselves() {
+  const std::string syms = "+-*/%<>=!(){}[];,:.&|^~?@$";
+  auto t = lex(syms);
+  CHECK_EQ(t.size(), syms.size() + 1);
+  for (size_t i = 0; i < syms.size() && i < t.size(); ++i) {
+    CHECK_EQ(t[i].type, (int)(unsigned char)syms[i]);
+    CHECK_EQ(t[i].col, (int)i + 1);
+  }
+  CHECK_EQ(t.back().type, (int)TOK_EOF);
+}
+
+static void test_multichar_operators_are_split() {
+  CHECK_EQ(types("=="), (std::vector<int>{'=', '=', TOK_EOF}));
+  CHECK_EQ(types("<="), (std::vector<int>{'<', '=', TOK_EOF}));
+  CHECK_EQ(types("!="), (std::vector<int>{'!', '=', TOK_EOF}));
+}
+
+static void test_non_ascii_bytes_returned_as_is() {
+  // UTF-8 "é" = 0xC3 0xA9; each byte comes back as a positive int
+  CHECK_EQ(types("\xC3\xA9"),
+           (std::vector<int>{0xC3, 0xA9, TOK_EOF}));
+}
+
+// ---------------------------------------------------------------------------
+// Whitespace and comments
+// ---------------------------------------------------------------------------
+static void test_whitespace_variants_ignored() {
+  CHECK_EQ(types("  a\t\tb\n\nc\r\nd  "),
+           (std::vector<int>{TOK_ID, TOK_ID, TOK_ID, TOK_ID, TOK_EOF}));
+}
+
+static void test_comment_skipped() {
+  auto t = lex("# comment\nx");
+  CHECK_EQ(t.size(), (size_t)2);
+  CHECK_EQ(t[0].type, (int)TOK_ID);
+  CHECK_EQ(t[0].id, std::string("x"));
+  CHECK_EQ(t[0].row, 2);
+  CHECK_EQ(t[0].col, 1);
+}
+
+static void test_comment_only() {
+  CHECK_EQ(types("# nothing here"), (std::vector<int>{TOK_EOF}));
+  CHECK_EQ(types("# nothing here\n"), (std::vector<int>{TOK_EOF}));
+  CHECK_EQ(types("#"), (std::vector<int>{TOK_EOF}));
+}
+
+static void test_comment_at_eof_without_newline() {
+  CHECK_EQ(types("x # trailing"), (std::vector<int>{TOK_ID, TOK_EOF}));
+}
+
+static void test_consecutive_comments_and_blank_lines() {
+  auto t = lex("# one\n# two\n\n   # three\n  y");
+  CHECK_EQ(t.size(), (size_t)2);
+  CHECK_EQ(t[0].type, (int)TOK_ID);
+  CHECK_EQ(t[0].id, std::string("y"));
+  CHECK_EQ(t[0].row, 5);
+  CHECK_EQ(t[0].col, 3);
+}
+
+static void test_comment_directly_after_tokens() {
+  // '#' terminates identifiers and numbers
+  CHECK_EQ(types("a#b"), (std::vector<int>{TOK_ID, TOK_EOF}));
+  CHECK_EQ(types("1#c"), (std::vector<int>{TOK_NUM, TOK_EOF}));
+  CHECK_EQ(types("x # c\ny"),
+           (std::vector<int>{TOK_ID, TOK_ID, TOK_EOF}));
+}
+
+static void test_hash_inside_comment_ignored() {
+  CHECK_EQ(types("# a # b # c\nz"), (std::vector<int>{TOK_ID, TOK_EOF}));
+}
+
+// ---------------------------------------------------------------------------
+// Row / column tracking
+// ---------------------------------------------------------------------------
+static void test_position_first_token() {
+  auto t = lex("x");
+  CHECK_EQ(t[0].row, 1);
+  CHECK_EQ(t[0].col, 1);
+}
+
+static void test_position_same_line() {
+  auto t = lex("ab cd  12");
+  CHECK_EQ(t[0].col, 1);
+  CHECK_EQ(t[1].col, 4);
+  CHECK_EQ(t[2].col, 8);
+  CHECK_EQ(t[0].row, 1);
+  CHECK_EQ(t[2].row, 1);
+}
+
+static void test_position_multiple_lines() {
+  auto t = lex("a\n  b\n\n    c");
+  CHECK_EQ(t[0].row, 1);
+  CHECK_EQ(t[0].col, 1);
+  CHECK_EQ(t[1].row, 2);
+  CHECK_EQ(t[1].col, 3);
+  CHECK_EQ(t[2].row, 4);
+  CHECK_EQ(t[2].col, 5);
+}
+
+static void test_position_leading_blank_lines() {
+  auto t = lex("\n\n  x");
+  CHECK_EQ(t[0].row, 3);
+  CHECK_EQ(t[0].col, 3);
+}
+
+static void test_position_tabs_count_as_one_column() {
+  auto t = lex("\tx");
+  CHECK_EQ(t[0].row, 1);
+  CHECK_EQ(t[0].col, 2);
+}
+
+static void test_position_crlf() {
+  auto t = lex("a\r\nb");
+  CHECK_EQ(t[1].row, 2);
+  CHECK_EQ(t[1].col, 1);
+}
+
+static void test_position_after_comment() {
+  auto t = lex("# hi\n  x");
+  CHECK_EQ(t[0].row, 2);
+  CHECK_EQ(t[0].col, 3);
+}
+
+static void test_position_after_multichar_tokens() {
+  auto t = lex("while x1 12.5 y");
+  CHECK_EQ(t[0].col, 1);  // while
+  CHECK_EQ(t[1].col, 7);  // x1
+  CHECK_EQ(t[2].col, 10); // 12.5
+  CHECK_EQ(t[3].col, 15); // y
+}
+
+static void test_position_eof() {
+  auto t = lex("ab\ncd\n");
+  CHECK_EQ(t.back().type, (int)TOK_EOF);
+  CHECK_EQ(t.back().row, 3);
+  CHECK_EQ(t.back().col, 1);
+}
+
+// ---------------------------------------------------------------------------
+// resolveTok
+// ---------------------------------------------------------------------------
+static void test_resolveTok_named_tokens() {
+  std::istringstream ss("");
+  Tokenizer t(ss);
+  const std::vector<std::pair<int, std::string>> expected = {
+      {TOK_EOF, "EOF"},       {TOK_ID, "identifier"}, {TOK_NUM, "number"},
+      {TOK_IF, "if"},         {TOK_ELSE, "else"},     {TOK_ELIF, "elif"},
+      {TOK_WHILE, "while"},   {TOK_DO, "do"},         {TOK_DONE, "done"},
+      {TOK_RETURN, "return"}, {TOK_IMPORT, "import"}, {TOK_DEF, "def"},
+      {TOK_INT, "int"},       {TOK_DOUBLE, "double"},
+  };
+  for (const auto &e : expected) CHECK_EQ(t.resolveTok(e.first), e.second);
+}
+
+static void test_resolveTok_characters() {
+  std::istringstream ss("");
+  Tokenizer t(ss);
+  CHECK_EQ(t.resolveTok('+'), std::string("+"));
+  CHECK_EQ(t.resolveTok('('), std::string("("));
+  CHECK_EQ(t.resolveTok(';'), std::string(";"));
+  CHECK_EQ(t.resolveTok('a'), std::string("a"));
+}
+
+// ---------------------------------------------------------------------------
+// Realistic snippets
+// ---------------------------------------------------------------------------
+static void test_function_definition() {
+  CHECK_EQ(types("def int add(int a, double b) do return a + b; done"),
+           (std::vector<int>{TOK_DEF, TOK_INT, TOK_ID, '(', TOK_INT, TOK_ID,
+                             ',', TOK_DOUBLE, TOK_ID, ')', TOK_DO, TOK_RETURN,
+                             TOK_ID, '+', TOK_ID, ';', TOK_DONE, TOK_EOF}));
+}
+
+static void test_while_loop() {
+  CHECK_EQ(types("while x < 10 do x = x + 1; done"),
+           (std::vector<int>{TOK_WHILE, TOK_ID, '<', TOK_NUM, TOK_DO, TOK_ID,
+                             '=', TOK_ID, '+', TOK_NUM, ';', TOK_DONE,
+                             TOK_EOF}));
+}
+
+static void test_if_elif_else() {
+  CHECK_EQ(types("if a do b; elif c do d; else do e; done"),
+           (std::vector<int>{TOK_IF, TOK_ID, TOK_DO, TOK_ID, ';', TOK_ELIF,
+                             TOK_ID, TOK_DO, TOK_ID, ';', TOK_ELSE, TOK_DO,
+                             TOK_ID, ';', TOK_DONE, TOK_EOF}));
+}
+
+static void test_import_statement() {
+  CHECK_EQ(types("import math;"),
+           (std::vector<int>{TOK_IMPORT, TOK_ID, ';', TOK_EOF}));
+}
+
+static void test_multiline_program_with_positions() {
+  const std::string src =
+      "# demo\n"
+      "def f(x)\n"
+      "  return x * 2.5; # double it\n"
+      "done\n";
+  auto t = lex(src);
+  const std::vector<int> expectedTypes = {TOK_DEF, TOK_ID, '(', TOK_ID, ')',
+                                          TOK_RETURN, TOK_ID, '*', TOK_NUM,
+                                          ';', TOK_DONE, TOK_EOF};
+  CHECK_EQ(t.size(), expectedTypes.size());
+  for (size_t i = 0; i < t.size() && i < expectedTypes.size(); ++i)
+    CHECK_EQ(t[i].type, expectedTypes[i]);
+
+  CHECK_EQ(t[0].row, 2);  // def
+  CHECK_EQ(t[0].col, 1);
+  CHECK_EQ(t[5].row, 3);  // return
+  CHECK_EQ(t[5].col, 3);
+  CHECK_NEAR(t[8].num, 2.5);
+  CHECK_EQ(t[8].col, 14); // 2.5
+  CHECK_EQ(t[10].row, 4); // done
+  CHECK_EQ(t[10].col, 1);
+}
+
+static void test_no_trailing_newline() {
+  CHECK_EQ(types("x = 1;"),
+           (std::vector<int>{TOK_ID, '=', TOK_NUM, ';', TOK_EOF}));
+}
+
+// ---------------------------------------------------------------------------
+// Runner
+// ---------------------------------------------------------------------------
 int main() {
-  std::vector<Case> cases = {
-    // --- empty / whitespace ---------------------------------------------
-    {"empty input",            "",                       "EOF"},
-    {"only whitespace",        "  \t\n \n\t ",           "EOF"},
-    {"newline separates",      "a\nb",                   "ID(a) ID(b) EOF"},
-    {"tab separates",          "a\tb",                   "ID(a) ID(b) EOF"},
-
-    // --- keywords and identifiers ---------------------------------------
-    {"all keywords",           "if else elif while do done return import def",
-                               "IF ELSE ELIF WHILE DO DONE RETURN IMPORT DEF EOF"},
-    {"keywords are case sensitive", "If IF Def",         "ID(If) ID(IF) ID(Def) EOF"},
-    {"keyword prefix is an id", "define done1 iff doo whiled",
-                               "ID(define) ID(done1) ID(iff) ID(doo) ID(whiled) EOF"},
-    {"do vs done",             "do done",                "DO DONE EOF"},
-    {"identifier chars",       "_x a1_b Z9",             "ID(_x) ID(a1_b) ID(Z9) EOF"},
-    {"keyword before paren",   "if(",                    "IF ( EOF"},
-    {"id before paren",        "f(",                     "ID(f) ( EOF"},
-    {"id starting with digit", "1a",                     "NUM(1) ID(a) EOF"},
-
-    // --- numbers --------------------------------------------------------
-    {"integers",               "5 12 0",                 "NUM(5) NUM(12) NUM(0) EOF"},
-    {"leading zeros",          "007",                    "NUM(7) EOF"},
-    {"decimals",               "1.5 0.25 10.0",          "NUM(1.5) NUM(0.25) NUM(10) EOF"},
-    {"long decimal",           "123456789.125",          "NUM(123456789.125) EOF"},
-    {"trailing dot",           "5.",                     "NUM(5) . EOF"},
-    {"leading dot",            ".5",                     ". NUM(5) EOF"},
-    {"two dots",               "1.2.3",                  "NUM(1.2) . NUM(3) EOF"},
-    {"dot then identifier",    "5.x",                    "NUM(5) . ID(x) EOF"},
-    {"number then operator",   "5+3",                    "NUM(5) + NUM(3) EOF"},
-    {"minus is not a sign",    "-1",                     "- NUM(1) EOF"},
-
-    // --- operators and punctuation --------------------------------------
-    {"operators",              "+ - * / = < !",          "+ - * / = < ! EOF"},
-    {"punctuation",            "( ) { } , ;",            "( ) { } , ; EOF"},
-    {"no spaces: compare",     "a<4",                    "ID(a) < NUM(4) EOF"},
-    {"no spaces: subtract",    "a-1",                    "ID(a) - NUM(1) EOF"},
-    {"no spaces: assign neg",  "a=-b",                   "ID(a) = - ID(b) EOF"},
-    {"double equals is two tokens", "a==b",              "ID(a) = = ID(b) EOF"},
-    {"unknown characters",     "@ $ > %",                "@ $ > % EOF"},
-
-    // --- comments -------------------------------------------------------
-    {"comment then code",      "# c\na",                 "ID(a) EOF"},
-    {"trailing comment with newline", "a # c\n",         "ID(a) EOF"},
-    {"trailing comment at EOF", "a # c",                 "ID(a) EOF"},
-    {"only comment",           "# only a comment",       "EOF"},
-    {"lone hash",              "#",                      "EOF"},
-    {"back to back comments",  "# a\n# b\nc",            "ID(c) EOF"},
-    {"comment ends identifier", "a#b\nc",                "ID(a) ID(c) EOF"},
-    {"comment ends number",    "1#x",                    "NUM(1) EOF"},
-    {"hash inside comment",    "# a # b\nc",             "ID(c) EOF"},
-    {"comment between tokens", "a # x\n + b",            "ID(a) + ID(b) EOF"},
-
-    // --- realistic snippet ----------------------------------------------
-    {"function definition",
-     "def add(num1, num2){ return num1 + num2; }",
-     "DEF ID(add) ( ID(num1) , ID(num2) ) { RETURN ID(num1) + ID(num2) ; } EOF"},
-    {"if elif else",
-     "if (a<4){ exit(1); } elif (a<6){ b = 2; } else{ b = 3; }",
-     "IF ( ID(a) < NUM(4) ) { ID(exit) ( NUM(1) ) ; } "
-     "ELIF ( ID(a) < NUM(6) ) { ID(b) = NUM(2) ; } "
-     "ELSE { ID(b) = NUM(3) ; } EOF"},
-    {"while loop",
-     "while (a < 3) do a = a + 1; done",
-     "WHILE ( ID(a) < NUM(3) ) DO ID(a) = ID(a) + NUM(1) ; DONE EOF"},
+  struct Test {
+    const char *name;
+    std::function<void()> fn;
   };
+#define T(fn) {#fn, fn}
+  const std::vector<Test> tests = {
+      // EOF / empty
+      T(test_empty_input), T(test_whitespace_only), T(test_eof_is_sticky),
+      // numbers
+      T(test_integer), T(test_zero_and_leading_zeros), T(test_decimal),
+      T(test_large_number), T(test_trailing_dot_not_part_of_number),
+      T(test_dot_followed_by_identifier), T(test_two_dots_in_number),
+      T(test_leading_dot_is_not_number), T(test_number_followed_by_letters),
+      T(test_negative_number_is_minus_then_number),
+      T(test_number_adjacent_to_symbols),
+      // identifiers
+      T(test_simple_identifier),
+      T(test_identifier_with_digits_and_underscores),
+      T(test_identifier_value_updates_per_token),
+      T(test_identifier_terminated_by_symbol),
+      T(test_identifier_cannot_start_with_digit),
+      // keywords
+      T(test_all_keywords), T(test_keywords_are_case_sensitive),
+      T(test_keyword_prefixes_and_suffixes_are_identifiers),
+      T(test_do_done_double_distinct), T(test_keyword_adjacent_to_symbols),
+      // symbols
+      T(test_symbols_return_themselves), T(test_multichar_operators_are_split),
+      T(test_non_ascii_bytes_returned_as_is),
+      // whitespace & comments
+      T(test_whitespace_variants_ignored), T(test_comment_skipped),
+      T(test_comment_only), T(test_comment_at_eof_without_newline),
+      T(test_consecutive_comments_and_blank_lines),
+      T(test_comment_directly_after_tokens), T(test_hash_inside_comment_ignored),
+      // positions
+      T(test_position_first_token), T(test_position_same_line),
+      T(test_position_multiple_lines), T(test_position_leading_blank_lines),
+      T(test_position_tabs_count_as_one_column), T(test_position_crlf),
+      T(test_position_after_comment), T(test_position_after_multichar_tokens),
+      T(test_position_eof),
+      // resolveTok
+      T(test_resolveTok_named_tokens), T(test_resolveTok_characters),
+      // snippets
+      T(test_function_definition), T(test_while_loop), T(test_if_elif_else),
+      T(test_import_statement), T(test_multiline_program_with_positions),
+      T(test_no_trailing_newline),
+  };
+#undef T
 
-  int failed = 0;
-  int posTotal = 0;
-  for (const Case &c : cases) {
-    std::string got = tokenize(c.input);
-    if (got == c.expected) {
-      std::cout << "PASS  " << c.name << "\n";
-    } else {
-      ++failed;
-      std::cout << "FAIL  " << c.name << "\n"
-                << "      input:    " << c.input << "\n"
-                << "      expected: " << c.expected << "\n"
-                << "      got:      " << got << "\n";
-    }
+  int failedTests = 0;
+  for (const Test &t : tests) {
+    g_currentTest = t.name;
+    int before = g_failures;
+    t.fn();
+    bool ok = (g_failures == before);
+    if (!ok) ++failedTests;
+    std::cout << (ok ? "[ PASS ] " : "[ FAIL ] ") << t.name << "\n";
   }
 
-  // --- position tracking ------------------------------------------------
-  std::vector<Case> posCases = {
-    {"pos: empty input",         "",                "EOF[1:1]"},
-    {"pos: single token",        "a",               "ID(a)[1:1] EOF[1:2]"},
-    {"pos: leading spaces",      "  a",             "ID(a)[1:3] EOF[1:4]"},
-    {"pos: leading tab",         "\ta",             "ID(a)[1:2] EOF[1:3]"},
-    {"pos: spaces between",      "ab cd",           "ID(ab)[1:1] ID(cd)[1:4] EOF[1:6]"},
-    {"pos: trailing newline",    "a\n",             "ID(a)[1:1] EOF[2:1]"},
-    {"pos: newline after id",    "a\nb",            "ID(a)[1:1] ID(b)[2:1] EOF[2:2]"},
-    {"pos: newline after number", "1\n2",           "NUM(1)[1:1] NUM(2)[2:1] EOF[2:2]"},
-    {"pos: newline after char",  ";\nx",            ";[1:1] ID(x)[2:1] EOF[2:2]"},
-    {"pos: blank lines",         "a\nb\n\nc",       "ID(a)[1:1] ID(b)[2:1] ID(c)[4:1] EOF[4:2]"},
-    {"pos: leading blank lines", "\n\n  a",         "ID(a)[3:3] EOF[3:4]"},
-    {"pos: indented second line", "ab cd\n  ef",    "ID(ab)[1:1] ID(cd)[1:4] ID(ef)[2:3] EOF[2:5]"},
-    {"pos: CRLF line ending",    "a\r\nb",          "ID(a)[1:1] ID(b)[2:1] EOF[2:2]"},
-    {"pos: assignment",          "x = 1;",          "ID(x)[1:1] =[1:3] NUM(1)[1:5] ;[1:6] EOF[1:7]"},
-    {"pos: no spaces",           "a<4",             "ID(a)[1:1] <[1:2] NUM(4)[1:3] EOF[1:4]"},
-    {"pos: decimal",             "1.5 + z",         "NUM(1.5)[1:1] +[1:5] ID(z)[1:7] EOF[1:8]"},
-    {"pos: trailing dot",        "5.",              "NUM(5)[1:1] .[1:2] EOF[1:3]"},
-    {"pos: two dots",            "1.2.3",           "NUM(1.2)[1:1] .[1:4] NUM(3)[1:5] EOF[1:6]"},
-    {"pos: unknown chars",       "@ $",             "@[1:1] $[1:3] EOF[1:4]"},
-    {"pos: comment line first",  "# c\na",          "ID(a)[2:1] EOF[2:2]"},
-    {"pos: consecutive comments", "# a\n# b\nc",    "ID(c)[3:1] EOF[3:2]"},
-    {"pos: comment then blanks", "# x\n\n  1.5 + z",
-                                 "NUM(1.5)[3:3] +[3:7] ID(z)[3:9] EOF[3:10]"},
-    {"pos: trailing comment",    "a # c\nb",        "ID(a)[1:1] ID(b)[2:1] EOF[2:2]"},
-    {"pos: comment at EOF",      "a # c",           "ID(a)[1:1] EOF[1:6]"},
-    {"pos: function header",     "def f(a) {",
-                                 "DEF[1:1] ID(f)[1:5] ([1:6] ID(a)[1:7] )[1:8] {[1:10] EOF[1:11]"},
-    {"pos: multi-line function", "def f(a) {\n  return a;\n}",
-                                 "DEF[1:1] ID(f)[1:5] ([1:6] ID(a)[1:7] )[1:8] {[1:10] "
-                                 "RETURN[2:3] ID(a)[2:10] ;[2:11] }[3:1] EOF[3:2]"},
-  };
-
-  for (const Case &c : posCases) {
-    ++posTotal;
-    std::string got = tokenizeWithPositions(c.input);
-    if (got == c.expected) {
-      std::cout << "PASS  " << c.name << "\n";
-    } else {
-      ++failed;
-      std::cout << "FAIL  " << c.name << "\n"
-                << "      input:    " << c.input << "\n"
-                << "      expected: " << c.expected << "\n"
-                << "      got:      " << got << "\n";
-    }
-  }
-
-  // --- sticky EOF checks ------------------------------------------------
-  struct Check { const char *name; bool ok; };
-  std::vector<Check> checks = {
-    {"EOF is sticky",              eofIsSticky()},
-    {"EOF position is stable",     eofPositionIsStable()},
-  };
-  for (const Check &c : checks) {
-    ++posTotal;
-    if (c.ok) {
-      std::cout << "PASS  " << c.name << "\n";
-    } else {
-      ++failed;
-      std::cout << "FAIL  " << c.name << "\n";
-    }
-  }
-
-  int total = static_cast<int>(cases.size()) + posTotal;
-  std::cout << "\n" << (total - failed) << "/" << total << " passed\n";
-  return failed == 0 ? 0 : 1;
+  std::cout << "\n" << (tests.size() - failedTests) << "/" << tests.size()
+            << " tests passed (" << g_checks << " checks, " << g_failures
+            << " failed)\n";
+  return g_failures == 0 ? 0 : 1;
 }

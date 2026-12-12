@@ -5,6 +5,9 @@
 #include <utility>
 #include <vector>
 
+//tmp
+#include <iostream>
+
 namespace {
 
 struct OpInfo {
@@ -43,7 +46,7 @@ void Parser::advance() { curTok = tokenizer->gettok(); }
 
 void Parser::expect(int t) {
   if (curTok != t)
-    fail("expected token " + tokenizer->resolveTok(t) + ", got " + tokenizer->resolveTok(curTok));
+    fail("expected token '" + tokenizer->resolveTok(t) + "', got " + tokenizer->resolveTok(curTok));
   advance();
 }
 
@@ -88,28 +91,37 @@ std::unique_ptr<ASTFunction> Parser::parseFunction() {
   return std::make_unique<ASTFunction>(std::move(proto), std::move(body));
 }
 
-// prototype ::= ID '(' (ID (',' ID)*)? ')'
+// prototype ::= TYPE ID '(' (TYPE ID (',' TYPE ID)*)? ')'
 std::unique_ptr<ASTPrototype> Parser::parsePrototype() {
+  if (curTok != TOK_INT && curTok != TOK_DOUBLE) fail("expected return type in prototype");
+  Type type = (curTok == TOK_INT) ? Type::Int : Type::Double;
+  advance(); // int/double
   if (curTok != TOK_ID)
-    fail("expected function name");
+    fail("expected function name in prototype");
   std::string fname = tokenizer->IdStr;
   advance();
   expect('(');
 
-  std::vector<std::string> args;
-  if (curTok == TOK_ID) {
-    args.push_back(tokenizer->IdStr);
+  std::vector<std::pair<Type, std::string>> args;
+  if (curTok == TOK_INT || curTok == TOK_DOUBLE) {
+    Type argType = (curTok == TOK_INT) ? Type::Int : Type::Double;
+    advance(); // int/double
+    if (curTok != TOK_ID) fail("expected parameter name");
+    args.push_back(make_pair(argType, tokenizer->IdStr));
     advance();
     while (curTok == ',') {
       advance();
-      if (curTok != TOK_ID)
-        fail("expected parameter name after ','");
-      args.push_back(tokenizer->IdStr);
+      if (curTok != TOK_INT && curTok != TOK_DOUBLE)
+        fail("expected parameter declaration after ','");
+      argType = (curTok == TOK_INT) ? Type::Int : Type::Double;
+      advance();
+      if (curTok != TOK_ID) fail("expected parameter name");
+      args.push_back(make_pair(argType, tokenizer->IdStr));
       advance();
     }
   }
   expect(')');
-  return std::make_unique<ASTPrototype>(fname, std::move(args));
+  return std::make_unique<ASTPrototype>(type, fname, std::move(args));
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +146,7 @@ std::unique_ptr<ASTNode> Parser::parseStatement() {
   if (curTok == TOK_IF)     return parseIf();
   if (curTok == TOK_WHILE)  return parseWhile();
   if (curTok == TOK_RETURN) return parseReturn();
+  if (curTok == TOK_INT || curTok == TOK_DOUBLE) return parseDeclaration();
 
   auto expr = parseExpression();
   expect(';');
@@ -183,6 +196,18 @@ std::unique_ptr<ASTReturn> Parser::parseReturn() {
   auto val = parseExpression();
   expect(';');
   return std::make_unique<ASTReturn>(std::move(val));
+}
+
+// declaration ::= TYPE ID ';'
+std::unique_ptr<ASTDeclaration> Parser::parseDeclaration(){
+  Type type = (curTok == TOK_INT) ? Type::Int : Type::Double;
+  advance(); // int/double
+  if (curTok != TOK_ID) fail("expected id in variable declaration");
+  std::string name = tokenizer->IdStr;
+  advance();
+  expect(';');
+
+  return std::make_unique<ASTDeclaration>(type, name);
 }
 
 // ---------------------------------------------------------------------------

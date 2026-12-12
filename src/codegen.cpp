@@ -31,11 +31,14 @@ namespace {
 }  // namespace
 
 // ---------------------------------------------------------------------------
-// Setup and helpers
+// Setup
 // ---------------------------------------------------------------------------
 
 CodeGen::CodeGen()
-    : mod("cbash", ctx), builder(ctx), dbl(llvm::Type::getDoubleTy(ctx)) {}
+    : mod("cbash", ctx),
+      builder(ctx),
+      dbl(llvm::Type::getDoubleTy(ctx)),
+      integer(llvm::Type::getInt32Ty(ctx)) {}
 
 void CodeGen::generate(ASTProgram &program) {
   program.accept(*this);
@@ -45,6 +48,9 @@ void CodeGen::generate(ASTProgram &program) {
   if (llvm::verifyModule(mod, &os)) // checks the validity of the module
     error("invalid module:\n" + os.str());
 }
+
+// Prints the textual IR
+void CodeGen::print(llvm::raw_ostream &os) const { mod.print(os, nullptr); }
 
 // Optimize
 void CodeGen::optimize(){
@@ -85,8 +91,9 @@ void CodeGen::emitObject(const std::string &filename){
   pm.run(mod);
 }
 
-// Prints the textual IR
-void CodeGen::print(llvm::raw_ostream &os) const { mod.print(os, nullptr); }
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 // Generates an expression and returns its value.
 llvm::Value *CodeGen::gen(ASTNode &n) {
@@ -97,42 +104,69 @@ llvm::Value *CodeGen::gen(ASTNode &n) {
   return lastValue;
 }
 
+void CodeGen::makeScope(){
+  Scope *scope = new Scope{};
+  scope->parent = currScope;
+  currScope->children.push_back(scope);
+
+  currScope = scope;
+}
+
+void CodeGen::exitScope(){
+  if (!currScope->parent) error("internal: scoping error");
+  currScope = currScope->parent;
+}
+
+llvm::Value* CodeGen::lookup(const std::string &name) {
+    Scope *scope = currScope;
+
+    while (scope) {
+        auto it = scope->symTable.find(name);
+
+        if (it != scope->symTable.end()) {
+            return it->second;
+        }
+
+        scope = scope->parent;
+    }
+
+    return nullptr;
+}
+
+llvm::Type *CodeGen::getLLVMType(Type type) {
+    switch (type) {
+        case Type::Int:
+            return llvm::Type::getInt32Ty(ctx);
+
+        case Type::Double:
+            return llvm::Type::getDoubleTy(ctx);
+    }
+
+    error("unknown type");
+}
+
 bool CodeGen::terminated() const {
-  // Builder.GetInsertBlock() returns the current insertion bb
-  // BasicBlock->getTerminato() returns the terminator instruction,
-  // nullptr if it doesn't exist, so if it's != nullptr that means there
-  // is no terminator instruction and the block hasn't terminated
   return builder.GetInsertBlock()->getTerminator() != nullptr;
 }
 
 // Appends bb to fn and makes it the current insertion block.
 void CodeGen::startBlock(llvm::BasicBlock *bb, llvm::Function *fn) {
-  bb->insertInto(fn); // a Function contains basic blocks
-  builder.SetInsertPoint(bb); // insert the next LLVM instruction here
+  bb->insertInto(fn);
+  builder.SetInsertPoint(bb);
 }
 
-// double -> i1 (true when the value is non-zero), for branch conditions.
+// double/int -> i1 (true when the value is non-zero), for branch conditions.
 llvm::Value *CodeGen::toBool(llvm::Value *v) {
-  // %cond = fcmp one double %v 0.0
-  return builder.CreateFCmpONE(v, llvm::ConstantFP::get(dbl, 0.0), "cond");
-}
+  if (v->getType()->isIntegerTy(1))
+    return v;
 
-// One global double per variable name. The "var." prefix keeps variables from
-// colliding with functions, which share the module's symbol table.
-llvm::GlobalVariable *CodeGen::getVarGlobal(const std::string &name) {
-  std::string gname = "var." + name;
-  if (llvm::GlobalVariable *g = mod.getNamedGlobal(gname))
-    return g;
-  return new llvm::GlobalVariable(mod, dbl, /*isConstant=*/false,
-                                  llvm::GlobalValue::InternalLinkage, // linkage specifices from which module the variable is accessible
-                                  llvm::ConstantFP::get(dbl, 0.0), gname);
-}
+  if (v->getType()->isDoubleTy())
+    return builder.CreateFCmpONE(v, llvm::ConstantFP::get(dbl, 0.0), "cond");
 
-// Creates an alloca at the top of fn's entry block, whatever the builder's
-// current position is.
-llvm::AllocaInst *CodeGen::entryAlloca(llvm::Function *fn, const std::string &name) {
-  llvm::IRBuilder<> tmp(&fn->getEntryBlock(), fn->getEntryBlock().begin()); // creates a builder configured to insert instructions at the top of the entry block
-  return tmp.CreateAlloca(dbl, nullptr, name); // %name = alloca double
+  if (v->getType()->isIntegerTy())
+    return builder.CreateICmpNE(v, llvm::ConstantInt::get(integer, 0), "cond");
+
+  error("unknown type for variable");
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +185,7 @@ void CodeGen::visit(ASTProgram &n) {
   // The synthesized entry point owns the top-level statements.
   if (mod.getFunction("main"))
     error("'main' is reserved for top-level code and cannot be a function name");
-  llvm::FunctionType *mainTy = llvm::FunctionType::get(builder.getInt32Ty(), false); // why i32?
+  llvm::FunctionType *mainTy = llvm::FunctionType::get(builder.getInt32Ty(), false);
   llvm::Function *mainFn =
       llvm::Function::Create(mainTy, llvm::Function::ExternalLinkage, "main", &mod);
 
@@ -166,7 +200,7 @@ void CodeGen::visit(ASTProgram &n) {
   for (auto &item : n.items) {
     if (dynamic_cast<ASTFunction *>(item.get()) || dynamic_cast<ASTImport *>(item.get()))
       continue;
-    item->accept(*this);  // expression values are discarded ??
+    item->accept(*this);
   }
   builder.CreateRet(builder.getInt32(0));
 
@@ -178,29 +212,53 @@ void CodeGen::visit(ASTProgram &n) {
 // Functions
 // ---------------------------------------------------------------------------
 
-// Declaration only. Reuses an existing declaration with the same arity, so an
-// import followed by a def (or a repeated import) is fine.
+// Declaration only. Checks for conflicting declarations.
 void CodeGen::visit(ASTPrototype &n) {
-  std::set<std::string> seen;
-  for (const std::string &a : n.args)
+  std::set<std::pair<Type, std::string>> seen;
+  for (std::pair<Type, std::string> &a : n.args)
     if (!seen.insert(a).second) // insert returns an std::pair - second is 1 if the insertion succeded, 0 otherwise
-      error("duplicate parameter '" + a + "' in function '" + n.name + "'");
+      error("duplicate parameter '" + a.second + "' in function '" + n.name + "'");
+
+  llvm::Type *returnType = getLLVMType(n.type);
 
   if (llvm::Function *existing = mod.getFunction(n.name)) {
+    // Check number of parameters
     if (existing->arg_size() != n.args.size())
       error("conflicting declarations of '" + n.name + "' with different parameter counts");
+
+    llvm::Type *existingType = existing->getFunctionType();
+    // Check parameter types
+    for (size_t i = 0; i < n.args.size(); i++){
+      llvm::Type *existingParamType = existing->getFunctionType()->getParamType(i);
+      llvm::Type *newParamType = getLLVMType(n.args[i].first);
+
+      if(existingParamType != newParamType){
+        error("conflicting declarations of '" + n.name + "' with different parameters");
+      }
+    }
+
+    // Check return type
+    llvm::Type *existingReturnType = existing->getReturnType();
+
+    if (existingReturnType != returnType) {
+        error("conflicting declaration of '" + n.name + "' with different return type");
+    }
+
     lastFunction = existing;
     return;
   }
 
-  std::vector<llvm::Type *> params(n.args.size(), dbl);
-  llvm::FunctionType *ft = llvm::FunctionType::get(dbl, params, /*isVarArg=*/false); // doesn't accept a variable number of arguments
+  std::vector<llvm::Type *> params;
+  for (size_t i=0; i < n.args.size(); i++){
+    params.push_back(getLLVMType(n.args[i].first));
+  }
+  llvm::FunctionType *ft = llvm::FunctionType::get(returnType, params, /*isVarArg=*/false); // doesn't accept a variable number of arguments
   llvm::Function *f =
       llvm::Function::Create(ft, llvm::Function::ExternalLinkage, n.name, &mod);
 
   size_t i = 0;
   for (auto &arg : f->args())
-    arg.setName(n.args[i++]);
+    arg.setName(n.args[i++].second);
 
   lastFunction = f;
 }
@@ -209,42 +267,44 @@ void CodeGen::visit(ASTImport &n) { n.proto->accept(*this); }
 
 void CodeGen::visit(ASTFunction &n) {
   llvm::Function *fn = mod.getFunction(n.proto->name);  // declared in pass 0
+
   if (!fn)
     error("internal: function '" + n.proto->name + "' was not declared");
   if (!fn->isDeclaration())
     error("redefinition of function '" + n.proto->name + "'");
 
-  llvm::BasicBlock *entry = llvm::BasicBlock::Create(ctx, "entry", fn);
-  llvm::BasicBlock *exitBlock = llvm::BasicBlock::Create(ctx, "exit");  // attached later
-  builder.SetInsertPoint(entry);
+  llvm::Type *returnType = fn->getFunctionType()->getReturnType();
 
-  exitBB = exitBlock;
-  retSlot = entryAlloca(fn, "retval");
-  builder.CreateStore(llvm::ConstantFP::get(dbl, 0.0), retSlot);  // assigns 0.0 to retSlot
+  // Create the entry and exit blocks
+  llvm::BasicBlock *entryBB =
+        llvm::BasicBlock::Create(ctx, "entry", fn);
+  exitBB = llvm::BasicBlock::Create(ctx, "exit", fn);
+  builder.SetInsertPoint(entryBB);
 
-  // Dynamic Scoping: save the caller's value of each parameter's global, then
-  // bind the argument. The exit block restores them.
-  std::vector<std::pair<llvm::GlobalVariable *, llvm::AllocaInst *>> saves;
-  size_t i = 0;
-  for (auto &arg : fn->args()) {
-    const std::string &pname = n.proto->args[i++];
-    llvm::GlobalVariable *g = getVarGlobal(pname);
-    llvm::AllocaInst *slot = entryAlloca(fn, pname + ".saved"); // %var.saved = alloca double, will be used to store the global
-    builder.CreateStore(builder.CreateLoad(dbl, g), slot);  // assignes the value of the global to %var.saved before we overwrite global
-    builder.CreateStore(&arg, g);                           // bind the argument to global
-    saves.emplace_back(g, slot);
+  makeScope();
+
+  retSlot = builder.CreateAlloca(returnType, nullptr, "retval");
+  int i=0;
+  for(auto &arg : fn->args()){
+    const std::string &argName = n.proto->args[i].second;
+
+    llvm::AllocaInst *storage = builder.CreateAlloca(arg.getType(), nullptr, argName);
+    builder.CreateStore(&arg, storage);
+
+    auto [it, inserted] = currScope->symTable.emplace(argName, storage);
+    if (!inserted) error("duplicate parameter '" + argName + "'");
+    ++i;
   }
 
   n.body->accept(*this);
   if (!terminated())
-    builder.CreateBr(exitBlock);
+    builder.CreateBr(exitBB);
 
-  // The single exit: restore parameters, then return the stored result.
-  startBlock(exitBlock, fn);
-  for (auto &[g, slot] : saves)
-    builder.CreateStore(builder.CreateLoad(dbl, slot), g);
-  builder.CreateRet(builder.CreateLoad(dbl, retSlot));
+  builder.SetInsertPoint(exitBB);
+  llvm::Value *returnValue = builder.CreateLoad(returnType, retSlot, "retval");
+  builder.CreateRet(returnValue);
 
+  exitScope();
   exitBB = nullptr;
   retSlot = nullptr;
 
@@ -257,11 +317,13 @@ void CodeGen::visit(ASTFunction &n) {
 // ---------------------------------------------------------------------------
 
 void CodeGen::visit(ASTBlock &n) {
+  makeScope();
   for (auto &stmt : n.statements) {
     if (terminated())
       break;  // dead code after a return
     stmt->accept(*this);
   }
+  exitScope();
 }
 
 // A return never emits `ret` directly: it stores the value and jumps to the
@@ -270,6 +332,15 @@ void CodeGen::visit(ASTReturn &n) {
   if (!exitBB)
     error("'return' outside of a function");
   llvm::Value *v = gen(*n.val);
+
+  llvm::Type *retType = llvm::cast<llvm::AllocaInst>(retSlot)->getAllocatedType();
+  if (retType->isIntegerTy() &&  v->getType()->isDoubleTy())
+    error("cannot return double, expected int");
+
+  // If value is integer and return type is double
+  if (retType->isDoubleTy() &&  v->getType()->isIntegerTy())
+    v = builder.CreateSIToFP(v, dbl, "intofloat");
+
   builder.CreateStore(v, retSlot);
   builder.CreateBr(exitBB); // unconditional branch instruction, continue execution to exitBB
 }
@@ -286,6 +357,8 @@ void CodeGen::visit(ASTIf &n) {
   builder.CreateCondBr(cond, thenBB, hasElse ? elseBB : mergeBB);
 
   startBlock(thenBB, fn);
+  makeScope();
+
   n.then->accept(*this);
   if (!terminated())
     builder.CreateBr(mergeBB);
@@ -297,6 +370,7 @@ void CodeGen::visit(ASTIf &n) {
       builder.CreateBr(mergeBB);
   }
 
+  exitScope(),
   startBlock(mergeBB, fn);  // code after the if continues here
 }
 
@@ -313,32 +387,59 @@ void CodeGen::visit(ASTWhile &n){
   builder.CreateCondBr(cond, bodyBB, endBB);
 
   startBlock(bodyBB, fn);
+  makeScope();
+
   n.block->accept(*this);
   if (!terminated())
     builder.CreateBr(condBB);
 
+  exitScope();
   startBlock(endBB, fn);
+}
+
+void CodeGen::visit(ASTDeclaration &n){
+  llvm::Type *type = getLLVMType(n.type);
+  llvm::AllocaInst *storage = builder.CreateAlloca(type, nullptr, n.name);
+  auto [it, inserted] = currScope->symTable.emplace(n.name, storage);
+  if (!inserted) error("redeclaration of '" + n.name + "'");
 }
 
 // ---------------------------------------------------------------------------
 // Expressions
 // ---------------------------------------------------------------------------
 
-void CodeGen::visit(ASTNum &n) { lastValue = llvm::ConstantFP::get(dbl, n.num); }
+void CodeGen::visit(ASTNum &n) {
+  // Check if it's an integer
+  if (floor(n.num) == n.num){
+    lastValue = llvm::ConstantInt::get(integer, n.num);
+    return;
+  }
+  lastValue = llvm::ConstantFP::get(dbl, n.num);
+}
 
 void CodeGen::visit(ASTVar &n) {
-  lastValue = builder.CreateLoad(dbl, getVarGlobal(n.name), n.name);
+  llvm::Value *variable = lookup(n.name);
+  if(!variable){
+    error("undefined variable: " + n.name);
+  }
+
+  lastValue = builder.CreateLoad(llvm::cast<llvm::AllocaInst>(variable)->getAllocatedType(), variable, n.name);
 }
 
 void CodeGen::visit(ASTUnaryOp &n) {
   llvm::Value *v = gen(*n.operand);
   switch (n.op) {
     case UnOp::Neg: // arithmetical minus sign
-      lastValue = builder.CreateFNeg(v, "negtmp"); // %negtmp = fneg double %v
+      if (v->getType()->isIntegerTy())
+        lastValue = builder.CreateNeg(v, "negtmp");
+      else
+        lastValue = builder.CreateFNeg(v, "negtmp");
       break;
-    case UnOp::Not:  // 1.0 if the operand is 0, else 0.0
-      lastValue = builder.CreateUIToFP(
-          builder.CreateFCmpOEQ(v, llvm::ConstantFP::get(dbl, 0.0)), dbl, "nottmp");
+    case UnOp::Not:  // 1 if the operand is 0, else 0
+      if (v->getType()->isIntegerTy())
+        lastValue = builder.CreateICmpEQ(v, llvm::ConstantInt::get(integer, 0), "nottmp");
+      else
+        lastValue = builder.CreateFCmpOEQ(v, llvm::ConstantFP::get(dbl, 0.0), "nottmp");
       break;
   }
 }
@@ -349,30 +450,54 @@ void CodeGen::visit(ASTBinaryOp &n) {
     auto *target = dynamic_cast<ASTVar *>(n.lhs.get());
     if (!target)
       error("invalid assignment target");
-    llvm::Value *v = gen(*n.rhs);
-    builder.CreateStore(v, getVarGlobal(target->name));
-    lastValue = v;  // so a = b = 1 works
+    llvm::Value *value = gen(*n.rhs);
+    llvm::Value *variable = lookup(target->name);
+    if (!variable)
+      error("undefined variable: " + target->name);
+
+    llvm::Type *variableType = llvm::cast<llvm::AllocaInst>(variable)->getAllocatedType();
+    if (variableType->isIntegerTy() &&  value->getType()->isDoubleTy())
+      error("cannot assign double to int variable: " + target->name);
+
+    // If assigning integer to double
+    if (variableType->isDoubleTy() &&  value->getType()->isIntegerTy())
+          value = builder.CreateSIToFP(value, dbl, "intofloat");
+
+    builder.CreateStore(value, variable);
     return;
   }
 
   llvm::Value *L = gen(*n.lhs);
   llvm::Value *R = gen(*n.rhs);  // L is a local, so visiting rhs cannot clobber it
 
+  bool integerOp = (L->getType()->isIntegerTy() && R->getType()->isIntegerTy());
+
+  if (L->getType()->isIntegerTy() && !R->getType()->isIntegerTy())
+    L = builder.CreateSIToFP(L, dbl, "intofloat");
+
+  if (!L->getType()->isIntegerTy() && R->getType()->isIntegerTy())
+    R = builder.CreateSIToFP(R, dbl, "intofloat");
+
+  if (L->getType()->isIntegerTy(1) || R->getType()->isIntegerTy(1))
+    error("boolean values cannot be used in arithmetic expressions");
+
   switch (n.op) {
     case BinOp::Add:
-      lastValue = builder.CreateFAdd(L, R, "addtmp");
+      lastValue = integerOp ? builder.CreateAdd(L, R, "addtmp") : builder.CreateFAdd(L, R, "addtmp");
       break;
     case BinOp::Sub:
-      lastValue = builder.CreateFSub(L, R, "subtmp");
+      lastValue = integerOp ? builder.CreateSub(L, R, "subtmp") : builder.CreateFSub(L, R, "subtmp");
       break;
     case BinOp::Mul:
-      lastValue = builder.CreateFMul(L, R, "multmp");
+      lastValue = integerOp ? builder.CreateMul(L, R, "multmp") : builder.CreateFMul(L, R, "multmp");
       break;
     case BinOp::Div:
-      lastValue = builder.CreateFDiv(L, R, "divtmp");
+      L = builder.CreateSIToFP(L, dbl, "intofloat");
+      R = builder.CreateSIToFP(R, dbl, "intofloat");
+      lastValue = integerOp ? builder.CreateFDiv(L, R, "divtmp") : builder.CreateFDiv(L, R, "divtmp");
       break;
     case BinOp::Less:
-      lastValue = builder.CreateUIToFP(builder.CreateFCmpOLT(L, R), dbl, "lttmp");
+      lastValue = integerOp ? builder.CreateICmpSLT(L, R, "lttmp") : builder.CreateUIToFP(builder.CreateFCmpOLT(L, R), dbl, "lttmp");
       break;
     case BinOp::Assign:
       break;  // handled above
@@ -388,8 +513,19 @@ void CodeGen::visit(ASTCall &n) {
           " argument(s) but got " + std::to_string(n.args.size()));
 
   std::vector<llvm::Value *> args;
-  for (auto &a : n.args)
-    args.push_back(gen(*a));  // evaluated left to right, before the call
+
+  for (size_t i = 0; i < n.args.size(); ++i) {
+    llvm::Value *arg = gen(*n.args[i]);
+    llvm::Type *expectedType = callee->getFunctionType()->getParamType(i);
+
+    if (arg->getType() != expectedType) {
+      if (arg->getType()->isIntegerTy() && expectedType->isDoubleTy())
+          arg = builder.CreateSIToFP(arg, dbl, "intofloat");
+      else
+        error("argument type mismatch in call to '" + n.fname + "'");
+    }
+    args.push_back(arg);
+  }
 
   lastValue = builder.CreateCall(callee, args, "calltmp");
 }

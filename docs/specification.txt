@@ -2,7 +2,6 @@ cbash is a language that combines bash syntax with C syntax.
 
 bash-style elements include:
   bash-style while loops (while do done)
-  Dynamic scoping of variables
   "#" for comments
   
 C-style elements include:
@@ -15,15 +14,38 @@ assignments, arithmetic expressions, selection (if elif else)
 and iteration (while do done). cbash supports addition, 
 subtraction, multiplication, division, and less-than 
 comparison, as well as unary minus (arithmetic negation) and 
-logical not (!). Floating point numbers are the only supported 
-type, and logical not is defined as follows: if the operand is 
-0, then the expression resolves to 1, otherwise the expression 
-resolves to 0.
+logical not (!).
+ 
+Supported types are int and double, and logical not is defined 
+as follows: if the operand is 0, then the expression resolves 
+to 1, otherwise the expression resolves to 0.
 
 < is non-associative, so a < b < c is a syntax error.
-a < b resolves to 1 if true and 0 otherwise.
-The left side of = must be a plain ID.
-return is only valid inside a function definition.
+a < b resolves to 1 if true and 0 otherwise, and is
+internally represented as a boolean i1.
+
+A boolean cannot be used in arithmetic operations, meaning
+`(3<5) + 1` is invalid.
+
+The left side of = must be a plain ID. return is only 
+valid inside a function definition.
+
+SCOPING:
+  cbash uses static scoping implemented with nested scopes,
+  each with it's own symbol table. Every variable has to be
+  declared before use, and the lookup is as follows: first
+  the compiler looks for the variable in the current scope,
+  then it checks the parent scope and so on. If a variable
+  was not declared in the current scope or in any of its
+  ancestors, then the usage is invalid.
+
+  The following constructs open a new scope:
+    - while statement
+    - if statement
+    - function definitions
+
+  Every variable declared in toplevel belongs to the root 
+  scope.
 
 Longest-match tokenizer: ignores whitespace/tabs/\n, matches 
 the longest token i.e. the longest character sequence with no 
@@ -55,6 +77,8 @@ LEXICAL SPECIFICATION
   RETURN	->  'return'
   IMPORT	->  'import'
   DEF		->  'def'
+  INT		->  'int'
+  DOUBLE	->  'double'
 
   +		->  '+'
   -		->  '-'
@@ -82,9 +106,9 @@ program ::= toplevel* EOF
 toplevel ::= definition | statement | import
 import ::= IMPORT prototype ';'
 statement ::= ifstmnt | returnstmnt | whilestmnt 
-		| expression ';'
+		| expression ';' | declaration
 
-prototype ::= ID '(' (ID (',' ID)*)? ')'
+prototype ::= TYPE ID '(' (TYPE ID (',' TYPE ID)*)? ')'
 block ::= '{' statement* '}'
 definition ::= DEF prototype block
 
@@ -103,6 +127,8 @@ elsestmnt ::= ELSE block
 whilestmnt ::= WHILE parenexpr DO statement* DONE
 
 returnstmnt ::= RETURN expression ';'
+declaration ::= type ID ';'
+type ::= INT | DOUBLE
 
 op	::=  '+' | '-' | '*' | '/' | '=' | '<'
 unop	::=  '-' | '!' 
