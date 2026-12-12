@@ -2,14 +2,13 @@
 
 cbash is a language that combines bash syntax with C syntax. bash-style elements include:
  - bash-style while loops (while do done)
- - Dynamic scoping of variables
  - "#" for comments
    
 C-style elements include:
  - C-style curly braces for code blocks
  - C-style function declaration (with an added 'def' keyword for simplicity)
 
-cbash supports function definitions, function calls, imports, assignments, arithmetic expressions, selection and iteration as well as addition, subtraction, multiplication, division, less-than comparison, arithmetic negation and logical not (!). Floating point numbers are the only supported type, and logical not is defined as follows: if the operand is 0, then the expression resolves to 1, otherwise the expression resolves to 0.
+cbash supports function definitions, function calls, imports, assignments, arithmetic expressions, selection and iteration as well as addition, subtraction, multiplication, division, less-than comparison, arithmetic negation and logical not (!). cbash supports the type int and double and logical not is defined as follows: if the operand is 0, then the expression resolves to 1, otherwise the expression resolves to 0.
 
 The `main` function name is reserved. Note that "main" isn't a keyword, cbash allows you to create a variable called "main", but not a function called "main".
 
@@ -21,86 +20,103 @@ Compile with `g++ -std=c++17 $(llvm-config --cxxflags) -fexceptions -frtti     s
 
 ## Examples
 
-Script examples can be found in [/examples](https://github.com/Claudio0004/cbash/tree/main/examples). You can print the syntax tree of a cbash script using [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp). The following code from `examples/03_while_counting.cb`:
+Script examples can be found in [/examples](https://github.com/Claudio0004/cbash/tree/main/examples). You can print the syntax tree of a cbash script using [tools/print_ast.cpp](https://github.com/Claudio0004/cbash/blob/main/tools/print_ast.cpp). The following code from `examples/01_arithmetic.cb`:
 ```
-# Count from 0 to 9 and accumulate the values
-import print(s);
+# Arithmetic operators, precedence, unary minus, and assignment
+import int printdbl(double s);
 
-counter = 0;
-sum = 0;
+def double calculate(double a, double b) {
+    double result;
+    result = -a + b * 3.0 / 2.0;
+    result = result - (a + b);
+    return result;
+}
 
-while (counter < 10) do
-    sum = sum + counter;
-    counter = counter + 1;
-done
-
-print(sum);
+double answer;
+answer = calculate(4, 6);
+printdbl(answer);
 ```
 produces the following syntax tree:
 ```
 Program
 ├─ Import
-│  └─ Prototype print(s)
-├─ BinaryOp =
-│  ├─ Var counter
-│  └─ Num 0
-├─ BinaryOp =
-│  ├─ Var sum
-│  └─ Num 0
-├─ While
-│  ├─ cond: BinaryOp <
-│  │  ├─ Var counter
-│  │  └─ Num 10
+│  └─ Prototype int printdbl(double s)
+├─ Function
+│  ├─ Prototype double calculate(double a, double b)
 │  └─ body: Block
+│     ├─ Declaration double result
 │     ├─ BinaryOp =
-│     │  ├─ Var sum
+│     │  ├─ Var result
 │     │  └─ BinaryOp +
-│     │     ├─ Var sum
-│     │     └─ Var counter
-│     └─ BinaryOp =
-│        ├─ Var counter
-│        └─ BinaryOp +
-│           ├─ Var counter
-│           └─ Num 1
-└─ Call print
-   └─ arg: Var sum
+│     │     ├─ UnaryOp -
+│     │     │  └─ Var a
+│     │     └─ BinaryOp /
+│     │        ├─ BinaryOp *
+│     │        │  ├─ Var b
+│     │        │  └─ Num 3
+│     │        └─ Num 2
+│     ├─ BinaryOp =
+│     │  ├─ Var result
+│     │  └─ BinaryOp -
+│     │     ├─ Var result
+│     │     └─ BinaryOp +
+│     │        ├─ Var a
+│     │        └─ Var b
+│     └─ Return
+│        └─ Var result
+├─ Declaration double answer
+├─ BinaryOp =
+│  ├─ Var answer
+│  └─ Call calculate
+│     ├─ arg: Num 4
+│     └─ arg: Num 6
+└─ Call printdbl
+   └─ arg: Var answer
 ```
 the pre-optimization IR is:
 ```
 ; ModuleID = 'cbash'
 source_filename = "cbash"
 
-@var.counter = internal global double 0.000000e+00
-@var.sum = internal global double 0.000000e+00
+declare i32 @printdbl(double)
 
-declare double @print(double)
+define double @calculate(double %a, double %b) {
+entry:
+  %retval = alloca double, align 8
+  %a1 = alloca double, align 8
+  store double %a, ptr %a1, align 8
+  %b2 = alloca double, align 8
+  store double %b, ptr %b2, align 8
+  %result = alloca double, align 8
+  %a3 = load double, ptr %a1, align 8
+  %negtmp = fneg double %a3
+  %b4 = load double, ptr %b2, align 8
+  %multmp = fmul double %b4, 3.000000e+00
+  %divtmp = fdiv double %multmp, 2.000000e+00
+  %addtmp = fadd double %negtmp, %divtmp
+  store double %addtmp, ptr %result, align 8
+  %result5 = load double, ptr %result, align 8
+  %a6 = load double, ptr %a1, align 8
+  %b7 = load double, ptr %b2, align 8
+  %addtmp8 = fadd double %a6, %b7
+  %subtmp = fsub double %result5, %addtmp8
+  store double %subtmp, ptr %result, align 8
+  %result9 = load double, ptr %result, align 8
+  store double %result9, ptr %retval, align 8
+  br label %exit
+
+exit:                                             ; preds = %entry
+  %retval10 = load double, ptr %retval, align 8
+  ret double %retval10
+}
 
 define i32 @main() {
 entry:
-  store double 0.000000e+00, ptr @var.counter, align 8
-  store double 0.000000e+00, ptr @var.sum, align 8
-  br label %while.cond
-
-while.cond:                                       ; preds = %while.body, %entry
-  %counter = load double, ptr @var.counter, align 8
-  %0 = fcmp olt double %counter, 1.000000e+01
-  %lttmp = uitofp i1 %0 to double
-  %cond = fcmp one double %lttmp, 0.000000e+00
-  br i1 %cond, label %while.body, label %while.end
-
-while.body:                                       ; preds = %while.cond
-  %sum = load double, ptr @var.sum, align 8
-  %counter1 = load double, ptr @var.counter, align 8
-  %addtmp = fadd double %sum, %counter1
-  store double %addtmp, ptr @var.sum, align 8
-  %counter2 = load double, ptr @var.counter, align 8
-  %addtmp3 = fadd double %counter2, 1.000000e+00
-  store double %addtmp3, ptr @var.counter, align 8
-  br label %while.cond
-
-while.end:                                        ; preds = %while.cond
-  %sum4 = load double, ptr @var.sum, align 8
-  %calltmp = call double @print(double %sum4)
+  %answer = alloca double, align 8
+  %calltmp = call double @calculate(double 4.000000e+00, double 6.000000e+00)
+  store double %calltmp, ptr %answer, align 8
+  %answer1 = load double, ptr %answer, align 8
+  %calltmp2 = call i32 @printdbl(double %answer1)
   ret i32 0
 }
 ```
@@ -109,11 +125,24 @@ and the final IR is:
 ; ModuleID = 'cbash'
 source_filename = "cbash"
 
-declare double @print(double) local_unnamed_addr
+declare i32 @printdbl(double) local_unnamed_addr
+
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(none)
+define double @calculate(double %a, double %b) local_unnamed_addr #0 {
+entry:
+  %multmp = fmul double %b, 3.000000e+00
+  %divtmp = fmul double %multmp, 5.000000e-01
+  %addtmp = fsub double %divtmp, %a
+  %addtmp8 = fadd double %a, %b
+  %subtmp = fsub double %addtmp, %addtmp8
+  ret double %subtmp
+}
 
 define noundef i32 @main() local_unnamed_addr {
 entry:
-  %calltmp = tail call double @print(double 4.500000e+01)
+  %calltmp2 = tail call i32 @printdbl(double -5.000000e+00)
   ret i32 0
 }
+
+attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn memory(none) }
 ```
